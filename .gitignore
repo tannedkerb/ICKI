@@ -1,0 +1,7 @@
+.env
+skill/alco.env
+.venv/
+/data/
+__pycache__/
+tools/
+*.db

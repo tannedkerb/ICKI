@@ -1,0 +1,52 @@
+# Каждый день собирает свежие цены с Wolt (Баку), сохраняет site/data/catalog.json и публикует сайт.
+name: Обновить цены и сайт
+
+on:
+  schedule:
+    - cron: "0 1 * * *"   # 05:00 по Баку
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["site/**"]
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Собрать цены
+        if: github.event_name != 'push'
+        continue-on-error: true   # если Wolt не пустит — публикуем вчерашние цены
+        run: |
+          pip install httpx python-dotenv
+          python -m app.export --sync --no-cocktails
+
+      - name: Сохранить каталог в репозиторий
+        if: github.event_name != 'push'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add site/data/catalog.json
+          git diff --cached --quiet || git commit -m "Цены $(date -u +%Y-%m-%d)"
+          git push
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - uses: actions/deploy-pages@v4

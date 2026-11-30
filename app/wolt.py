@@ -1,0 +1,163 @@
+"""Сбор цен на алкоголь в Баку из каталогов магазинов на Wolt.
+
+Wolt — главный онлайн-каталог алкомаркетов Азербайджана (Alcoport, Nektar, винные дома и т.д.).
+Используем публичные JSON-эндпоинты, которые открывает сам сайт wolt.com.
+"""
+import asyncio
+import json
+import logging
+import time
+
+import httpx
+
+from . import config, db
+
+log = logging.getLogger("wolt")
+
+UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36",
+      "Accept": "application/json"}
+LIST_URL = "https://restaurant-api.wolt.com/v1/pages/venue-list/category-alcohol"
+ASSORTMENT_URL = ("https://consumer-api.wolt.com/consumer-api/consumer-assortment/v1/venues/slug/"
+                  "{slug}/assortment?language=en")
+CATEGORY_URL = ("https://consumer-api.wolt.com/consumer-api/consumer-assortment/v1/venues/slug/"
+                "{slug}/assortment/categories/slug/{cat}?language=en")
+
+# Категории внутри магазинов, которые точно не алкоголь
+SKIP_CATEGORY_WORDS = (
+    "water", "juice", "soda", "snack", "chips", "cigar", "tobacco", "hookah", "accessor", "ice", "glass",
+    "cup", "gift", "candy", "chocolate", "nuts", "energy", "cola", "lemonade", "non-alcohol", "non alcohol",
+    "alcohol-free", "alcohol free", "coffee", "tea", "milk", "sweets", "food", "bread", "cheese",
+    "sauce", "fruit and veg", "vape", "lighter", "bag", "package", "sigaret", "su ", "şirə",
+)
+
+
+def _skip_category(name: str) -> bool:
+    n = f"{name.lower()} "
+    return any(w in n for w in SKIP_CATEGORY_WORDS)
+
+
+async def discover_venues(client: httpx.AsyncClient) -> dict[str, dict]:
+    venues: dict[str, dict] = {}
+    for lat, lon in config.WOLT_POINTS:
+        r = await client.get(LIST_URL, params={"lat": lat, "lon": lon})
+        r.raise_for_status()
+        for sec in r.json().get("sections", []):
+            for it in sec.get("items", []):
+                v = it.get("venue") or {}
+                if v.get("slug") and v.get("product_line") == "alcohol":
+                    venues[v["slug"]] = {
+                        "slug": v["slug"],
+                        "name": v.get("name"),
+                        "address": v.get("address"),
+                        "rating": (v.get("rating") or {}).get("score"),
+                    }
+    for slug in config.WOLT_EXTRA_VENUES:
+        venues.setdefault(slug, {"slug": slug, "name": slug, "address": None, "rating": None})
+    return venues
+
+
+def _walk_categories(cats, parent="", out=None):
+    """item_id -> 'Категория / Подкатегория'."""
+    out = {} if out is None else out
+    for c in cats or []:
+        name = f"{parent} / {c.get('name')}" if parent else (c.get("name") or "")
+        for iid in c.get("item_ids") or []:
+            out[iid] = name
+        _walk_categories(c.get("subcategories"), name, out)
+    return out
+
+
+async def fetch_venue(client: httpx.AsyncClient, slug: str) -> list[dict]:
+    r = await client.get(ASSORTMENT_URL.format(slug=slug))
+    if r.status_code != 200:
+        log.warning("venue %s: HTTP %s", slug, r.status_code)
+        return []
+    data = r.json()
+    cat_of = _walk_categories(data.get("categories"))
+    raw_items = list(data.get("items", []))
+    if data.get("loading_strategy") == "partial":
+        # большие каталоги отдаются по категориям — догружаем каждую алкогольную
+        for c in data.get("categories") or []:
+            if _skip_category(c.get("name") or ""):
+                continue
+            cr = await client.get(CATEGORY_URL.format(slug=slug, cat=c["slug"]))
+            if cr.status_code != 200:
+                continue
+            cd = cr.json()
+            cat_of.update(_walk_categories([cd.get("category") or {}]))
+            for iid in {i.get("id") for i in cd.get("items", [])} - set(cat_of):
+                cat_of[iid] = c.get("name") or ""
+            raw_items += cd.get("items", [])
+            await asyncio.sleep(0.3)
+    items = []
+    seen = set()
+    for it in raw_items:
+        if it.get("id") in seen:
+            continue
+        seen.add(it.get("id"))
+        cat = cat_of.get(it.get("id"), "")
+        price = it.get("price")
+        if not price or not it.get("name") or _skip_category(cat):
+            continue
+        name = it["name"].strip()
+        items.append({
+            "item_id": it["id"],
+            "name": name,
+            "category": cat,
+            "volume_ml": db.parse_volume_ml(name) or db.parse_volume_ml(it.get("description") or ""),
+            "price_azn": price / 100,
+            "original_price_azn": (it.get("original_price") or 0) / 100 or None,
+            "image_url": ((it.get("images") or [{}])[0] or {}).get("url"),
+        })
+    return items
+
+
+async def sync(progress=None) -> dict:
+    """Полное обновление каталога. Занимает ~2–4 минуты для ~100 магазинов."""
+    started = time.time()
+    total = 0
+    failed = []
+    async with httpx.AsyncClient(headers=UA, timeout=30, follow_redirects=True) as client:
+        venues = await discover_venues(client)
+        log.info("Найдено алкомаркетов на Wolt: %d", len(venues))
+        for i, (slug, v) in enumerate(venues.items(), 1):
+            try:
+                items = await fetch_venue(client, slug)
+            except Exception as e:  # сеть/формат — пропускаем магазин, не роняем весь сбор
+                log.warning("venue %s failed: %s", slug, e)
+                failed.append(slug)
+                continue
+            ts = db.now()
+            with db.session() as c:
+                c.execute("INSERT INTO venues(slug,name,address,rating,updated_at) VALUES(?,?,?,?,?) "
+                          "ON CONFLICT(slug) DO UPDATE SET name=excluded.name, address=excluded.address, "
+                          "rating=excluded.rating, updated_at=excluded.updated_at",
+                          (slug, v["name"], v["address"], v["rating"], ts))
+                # снимок магазина целиком: что пропало из каталога — удаляем
+                c.execute("DELETE FROM offers WHERE source='wolt' AND venue_slug=?", (slug,))
+                c.executemany(
+                    "INSERT OR REPLACE INTO offers(source,venue_slug,item_id,name,norm_key,category,volume_ml,"
+                    "price_azn,original_price_azn,image_url,seen_at) VALUES('wolt',?,?,?,?,?,?,?,?,?,?)",
+                    [(slug, it["item_id"], it["name"], db.norm_key(it["name"]), it["category"], it["volume_ml"],
+                      it["price_azn"], it["original_price_azn"], it["image_url"], ts) for it in items])
+            total += len(items)
+            if progress:
+                progress(i, len(venues), v["name"], len(items))
+            await asyncio.sleep(0.7)  # бережно к Wolt
+
+    with db.session() as c:
+        c.execute(
+            """INSERT OR REPLACE INTO price_history(norm_key, volume_ml, day, min_price, avg_price, max_price, n_offers)
+               SELECT norm_key, volume_ml, date('now','+4 hours'), min(price_azn), round(avg(price_azn),2),
+                      max(price_azn), count(*) FROM offers GROUP BY norm_key, volume_ml""")
+        summary = {"at": db.now(), "venues": len(venues), "failed": len(failed), "offers": total,
+                   "seconds": round(time.time() - started)}
+        c.execute("INSERT OR REPLACE INTO meta(k,v) VALUES('last_sync', ?)", (json.dumps(summary),))
+    log.info("Сбор цен завершён: %s", summary)
+    return summary
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO)
+    db.init()
+    print(asyncio.run(sync(lambda i, n, name, k: print(f"[{i}/{n}] {name}: {k}"))))

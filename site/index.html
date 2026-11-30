@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#16120f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="description" content="Цены на алкоголь в Баку, мой бар, коктейли и дневник вкусов">
+<title>Бар Баку</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <h1 id="title">Каталог</h1>
+  <button class="icon-btn" id="menu-btn" aria-label="Настройки" hidden>⚙️</button>
+</header>
+
+<main>
+  <!-- КАТАЛОГ -->
+  <section class="tab on" id="tab-catalog">
+    <div class="search">
+      <input id="q" type="search" placeholder="Jameson, Savalan, просекко…" enterkeyhint="search" autocomplete="off">
+    </div>
+    <div class="chips" id="types"></div>
+    <div class="row between small">
+      <span class="muted" id="count"></span>
+      <select id="sort" class="mini">
+        <option value="pop">Популярные</option>
+        <option value="cheap">Дешевле</option>
+        <option value="exp">Дороже</option>
+        <option value="deal">Скидки</option>
+      </select>
+    </div>
+    <div class="grid" id="grid"></div>
+    <button class="more" id="more" hidden>Показать ещё</button>
+    <p class="muted foot" id="updated"></p>
+  </section>
+
+  <!-- БАР -->
+  <section class="tab" id="tab-bar">
+    <div id="bar-list"></div>
+    <button class="btn wide" onclick="openAddBottle()">＋ Добавить бутылку</button>
+  </section>
+
+  <!-- КОКТЕЙЛИ -->
+  <section class="tab" id="tab-cocktails">
+    <div class="search"><input id="cq" type="search" placeholder="Мохито, негрони, водка…" autocomplete="off"></div>
+    <div class="chips" id="cmodes">
+      <button class="chip on" data-m="can">Можно сделать</button>
+      <button class="chip" data-m="one">Не хватает 1</button>
+      <button class="chip" data-m="all">Все</button>
+    </div>
+    <p class="muted small" id="c-hint"></p>
+    <div class="grid" id="cgrid"></div>
+    <button class="more" id="cmore" hidden>Показать ещё</button>
+    <p class="muted foot">Рецепты: TheCocktailDB.com</p>
+  </section>
+
+  <!-- ДНЕВНИК -->
+  <section class="tab" id="tab-diary">
+    <div id="diary-list"></div>
+    <button class="btn wide" onclick="openTasting()">＋ Записать впечатление</button>
+  </section>
+
+  <!-- СЧЁТЧИК -->
+  <section class="tab" id="tab-count">
+    <div class="stats">
+      <div class="stat"><b id="s-24">0</b><span>порций за 24 ч</span></div>
+      <div class="stat"><b id="s-7">0</b><span>за 7 дней</span></div>
+      <div class="stat"><b id="s-days">0</b><span>дней из 7</span></div>
+    </div>
+    <div class="card">
+      <div class="row between"><span>Лимит в неделю</span>
+        <input id="s-limit" class="mini num" type="number" inputmode="decimal" placeholder="—"></div>
+      <div class="track"><div class="fill" id="s-fill"></div></div>
+      <p class="muted small">1 порция = 10 г спирта ≈ 330 мл пива 5% · 125 мл вина 12% · 30 мл крепкого 40%</p>
+    </div>
+    <div class="chips wrap">
+      <button class="chip" onclick="addDrink('Пиво',500,5)">🍺 Пиво 0.5</button>
+      <button class="chip" onclick="addDrink('Бокал вина',150,12.5)">🍷 Вино</button>
+      <button class="chip" onclick="addDrink('Крепкое 50 мл',50,40)">🥃 50 мл</button>
+      <button class="chip" onclick="addDrink('Коктейль',60,40)">🍸 Коктейль</button>
+      <button class="chip" onclick="addDrink('Игристое',150,11.5)">🥂 Игристое</button>
+    </div>
+    <div id="d-list"></div>
+  </section>
+</main>
+
+<nav class="tabs">
+  <button class="on" data-tab="catalog"><span>🔍</span>Каталог</button>
+  <button data-tab="bar"><span>🍾</span>Мой бар</button>
+  <button data-tab="cocktails"><span>🍸</span>Коктейли</button>
+  <button data-tab="diary"><span>⭐</span>Дневник</button>
+  <button data-tab="count"><span>📊</span>Счётчик</button>
+</nav>
+
+<!-- Нижняя шторка для карточек -->
+<div class="sheet-bg" id="sheet-bg"></div>
+<div class="sheet" id="sheet" role="dialog" aria-modal="true">
+  <div class="grip"></div>
+  <div id="sheet-body"></div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script src="app.js"></script>
+</body>
+</html>

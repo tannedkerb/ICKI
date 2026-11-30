@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Мой бар</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root {
+    --bg: var(--tg-theme-bg-color, #14110f);
+    --card: var(--tg-theme-secondary-bg-color, #1f1a17);
+    --text: var(--tg-theme-text-color, #f3ece4);
+    --muted: var(--tg-theme-hint-color, #9b8f84);
+    --accent: var(--tg-theme-button-color, #c8873a);
+    --accent-text: var(--tg-theme-button-text-color, #fff);
+    --line: color-mix(in srgb, var(--muted) 25%, transparent);
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  main { padding: 14px 14px 90px; max-width: 640px; margin: 0 auto; }
+  h2 { font-size: 20px; margin: 4px 0 12px; }
+  h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 18px 0 8px; }
+  .card { background: var(--card); border-radius: var(--radius); padding: 12px 14px; margin-bottom: 8px; }
+  .row { display: flex; align-items: center; gap: 10px; }
+  .grow { flex: 1; min-width: 0; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .name { font-weight: 600; overflow-wrap: anywhere; }
+  input, select, textarea { width: 100%; padding: 11px 12px; border-radius: 10px; border: 1px solid var(--line);
+    background: var(--bg); color: var(--text); font: inherit; }
+  textarea { resize: none; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
+  button { font: inherit; border: 0; border-radius: 10px; padding: 11px 14px; cursor: pointer;
+    background: var(--accent); color: var(--accent-text); font-weight: 600; }
+  button.ghost { background: transparent; color: var(--accent); padding: 6px 8px; }
+  button.chip { background: var(--bg); color: var(--text); border: 1px solid var(--line); font-weight: 500;
+    padding: 6px 10px; font-size: 13px; white-space: nowrap; }
+  button:disabled { opacity: .5; }
+  .full { width: 100%; }
+  .level { font-size: 12px; padding: 4px 9px; border-radius: 99px; border: 1px solid var(--line); background: var(--bg);
+    color: var(--text); font-weight: 500; }
+  nav { position: fixed; bottom: 0; left: 0; right: 0; display: flex; background: var(--card);
+    border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); z-index: 5; }
+  nav button { flex: 1; background: none; color: var(--muted); border-radius: 0; padding: 9px 0 8px;
+    font-size: 11px; font-weight: 500; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  nav button span { font-size: 20px; }
+  nav button.on { color: var(--accent); }
+  .tab { display: none; } .tab.on { display: block; }
+  .price { font-weight: 700; font-size: 17px; }
+  .bar-track { height: 8px; border-radius: 99px; background: var(--bg); overflow: hidden; margin: 8px 0 4px; }
+  .bar-fill { height: 100%; background: var(--accent); }
+  .bar-fill.over { background: #d9534f; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .stat { background: var(--card); border-radius: var(--radius); padding: 10px; text-align: center; }
+  .stat b { display: block; font-size: 20px; }
+  .chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; }
+  #chatlog { display: flex; flex-direction: column; gap: 8px; }
+  .msg { max-width: 88%; padding: 9px 12px; border-radius: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .msg.user { align-self: flex-end; background: var(--accent); color: var(--accent-text); border-bottom-right-radius: 4px; }
+  .msg.assistant { align-self: flex-start; background: var(--card); border-bottom-left-radius: 4px; }
+  .composer { position: fixed; left: 0; right: 0; bottom: calc(58px + env(safe-area-inset-bottom)); background: var(--bg);
+    padding: 8px 14px; border-top: 1px solid var(--line); z-index: 4; }
+  .composer .row { max-width: 640px; margin: 0 auto; }
+  #tab-chat main, #tab-chat { padding-bottom: 80px; }
+  .stars { color: var(--accent); letter-spacing: 1px; }
+  .empty { text-align: center; color: var(--muted); padding: 24px 8px; }
+  .toast { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg);
+    padding: 8px 14px; border-radius: 99px; font-size: 13px; opacity: 0; transition: opacity .2s; z-index: 10; }
+  .toast.on { opacity: .92; }
+  .typing { color: var(--muted); font-size: 13px; padding: 4px 2px; }
+</style>
+</head>
+<body>
+<div class="toast" id="toast"></div>
+<main>
+  <!-- БАР -->
+  <section class="tab on" id="tab-bar">
+    <div class="row"><h2 class="grow">Мой бар</h2><button class="chip" onclick="askFromBar()">🍹 Что сделать?</button></div>
+    <div id="barlist"></div>
+    <h3>Добавить бутылку</h3>
+    <div class="card">
+      <input id="b-name" placeholder="Название, напр. Bombay Sapphire">
+      <div class="grid2">
+        <select id="b-cat">
+          <option>виски</option><option>джин</option><option>ром</option><option>водка</option><option>текила</option>
+          <option>коньяк</option><option>ликёр</option><option>вермут</option><option>биттер</option>
+          <option>вино красное</option><option>вино белое</option><option>вино розовое</option><option>игристое</option>
+          <option>пиво</option><option>другое</option>
+        </select>
+        <input id="b-vol" type="number" inputmode="numeric" placeholder="Объём, мл">
+      </div>
+      <button class="full" onclick="addBottle()">Добавить</button>
+    </div>
+  </section>
+
+  <!-- ЦЕНЫ -->
+  <section class="tab" id="tab-prices">
+    <h2>Цены в Баку</h2>
+    <div class="row">
+      <input id="p-q" class="grow" placeholder="Jameson, Savalan, Hennessy…" enterkeyhint="search">
+      <button onclick="searchPrices()">Найти</button>
+    </div>
+    <p class="muted" id="p-meta"></p>
+    <div id="p-res"></div>
+  </section>
+
+  <!-- ЧАТ -->
+  <section class="tab" id="tab-chat">
+    <div class="row"><h2 class="grow">Бармен</h2><button class="ghost" onclick="clearChat()">Очистить</button></div>
+    <div class="chips" id="chat-sugg">
+      <button class="chip" onclick="quick('Что сделать сегодня из моего бара?')">Что сделать из бара?</button>
+      <button class="chip" onclick="quick('Какое вино взять к плову до 40 манат?')">Вино к плову</button>
+      <button class="chip" onclick="quick('Вечеринка на 8 человек, составь список покупок')">Вечеринка на 8</button>
+      <button class="chip" onclick="quick('Что мне обычно нравится? Посоветуй новое')">Посоветуй новое</button>
+    </div>
+    <div id="chatlog" style="margin-top:12px"></div>
+    <div class="typing" id="typing" hidden>Бармен думает…</div>
+    <div class="composer" id="composer" hidden>
+      <div class="row">
+        <label class="chip" style="padding:9px 11px;border-radius:10px;border:1px solid var(--line);cursor:pointer">📷
+          <input type="file" accept="image/*" capture="environment" id="c-photo" hidden onchange="photoPicked()"></label>
+        <textarea id="c-text" rows="1" class="grow" placeholder="Спроси бармена…"></textarea>
+        <button onclick="sendChat()" id="c-send">➤</button>
+      </div>
+      <div class="muted" id="c-photo-name" style="max-width:640px;margin:4px auto 0"></div>
+    </div>
+  </section>
+
+  <!-- ДНЕВНИК -->
+  <section class="tab" id="tab-diary">
+    <h2>Дневник вкусов</h2>
+    <div class="card">
+      <input id="t-name" placeholder="Что пил">
+      <div class="grid2">
+        <select id="t-rating">
+          <option value="">Оценка</option>
+          <option>10</option><option>9</option><option>8</option><option>7</option><option>6</option>
+          <option>5</option><option>4</option><option>3</option><option>2</option><option>1</option>
+        </select>
+        <input id="t-price" type="number" inputmode="decimal" placeholder="Цена, ₼">
+      </div>
+      <textarea id="t-notes" rows="2" placeholder="Вкус, аромат, с чем пил"></textarea>
+      <button class="full" style="margin-top:8px" onclick="addTasting()">Записать</button>
+    </div>
+    <div id="t-list"></div>
+  </section>
+
+  <!-- СЧЁТЧИК -->
+  <section class="tab" id="tab-count">
+    <h2>Счётчик</h2>
+    <div class="stats">
+      <div class="stat"><b id="s-24">0</b><span class="muted">порций 24ч</span></div>
+      <div class="stat"><b id="s-7">0</b><span class="muted">за 7 дней</span></div>
+      <div class="stat"><b id="s-days">0</b><span class="muted">дней из 7</span></div>
+    </div>
+    <div class="card" style="margin-top:8px">
+      <div class="row"><div class="grow">Недельный лимит</div>
+        <input id="s-limit" type="number" inputmode="decimal" style="width:80px" placeholder="—" onchange="saveLimit()"></div>
+      <div class="bar-track"><div class="bar-fill" id="s-fill" style="width:0"></div></div>
+      <div class="muted">1 порция = 10 г спирта ≈ 330 мл пива 5% · 125 мл вина 12% · 30 мл крепкого 40%</div>
+    </div>
+    <h3>Быстро добавить</h3>
+    <div class="chips">
+      <button class="chip" onclick="addDrink('Пиво',500,5)">🍺 Пиво 0.5</button>
+      <button class="chip" onclick="addDrink('Вино',150,12.5)">🍷 Бокал вина</button>
+      <button class="chip" onclick="addDrink('Крепкое',50,40)">🥃 50 мл крепкого</button>
+      <button class="chip" onclick="addDrink('Коктейль',60,40)">🍸 Коктейль</button>
+      <button class="chip" onclick="addDrink('Игристое',150,11.5)">🥂 Игристое</button>
+    </div>
+    <h3>Недавно</h3>
+    <div id="d-list"></div>
+  </section>
+</main>
+
+<nav>
+  <button class="on" data-tab="bar"><span>🍾</span>Бар</button>
+  <button data-tab="prices"><span>₼</span>Цены</button>
+  <button data-tab="chat"><span>💬</span>Бармен</button>
+  <button data-tab="diary"><span>⭐</span>Дневник</button>
+  <button data-tab="count"><span>📊</span>Счётчик</button>
+</nav>
+
+<script>
+const tg = window.Telegram?.WebApp;
+tg?.ready(); tg?.expand();
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const md = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\*(.+?)\*/g, "<b>$1</b>").replace(/_(.+?)_/g, "<i>$1</i>");
+const LEVELS = {full: "🟢 полная", half: "🟡 половина", low: "🟠 на донышке", empty: "⚪ пустая"};
+const NEXT = {full: "half", half: "low", low: "empty", empty: "full"};
+
+function toast(t) { const el = $("toast"); el.textContent = t; el.classList.add("on"); setTimeout(() => el.classList.remove("on"), 1800); }
+
+async function api(path, opts = {}) {
+  const headers = {"Content-Type": "application/json"};
+  if (tg?.initData) headers["X-Telegram-Init-Data"] = tg.initData;
+  const r = await fetch(path, {...opts, headers, body: opts.body ? JSON.stringify(opts.body) : undefined});
+  if (!r.ok) { const t = await r.text(); toast("Ошибка: " + r.status); throw new Error(t); }
+  return r.json();
+}
+
+// ---------- вкладки ----------
+const loaded = {};
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => showTab(b.dataset.tab));
+function showTab(name) {
+  document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x.dataset.tab === name));
+  document.querySelectorAll(".tab").forEach(x => x.classList.toggle("on", x.id === "tab-" + name));
+  $("composer").hidden = name !== "chat";
+  tg?.HapticFeedback?.selectionChanged();
+  const loaders = {bar: loadBar, prices: loadMeta, chat: loadChat, diary: loadDiary, count: loadCount};
+  if (!loaded[name] || name === "count" || name === "bar") { loaded[name] = true; loaders[name](); }
+}
+
+// ---------- бар ----------
+async function loadBar() {
+  const items = await api("/api/bar");
+  if (!items.length) { $("barlist").innerHTML = `<div class="empty">Бар пуст. Добавь бутылки ниже или просто напиши бармену, что у тебя есть.</div>`; return; }
+  const byCat = {};
+  items.forEach(i => (byCat[i.category || "другое"] ??= []).push(i));
+  $("barlist").innerHTML = Object.entries(byCat).map(([cat, list]) => `<h3>${esc(cat)}</h3>` + list.map(i => `
+    <div class="card row" style="${i.level === "empty" ? "opacity:.55" : ""}">
+      <div class="grow"><div class="name">${esc(i.name)}</div>
+        <div class="muted">${[i.volume_ml && i.volume_ml + " мл", i.abv && i.abv + "%", i.notes].filter(Boolean).map(esc).join(" · ")}</div></div>
+      <button class="level" onclick="cycleLevel(${i.id}, '${i.level}')">${LEVELS[i.level] || i.level}</button>
+      <button class="ghost" onclick="delBottle(${i.id})" aria-label="Удалить">✕</button>
+    </div>`).join("")).join("");
+}
+async function addBottle() {
+  const name = $("b-name").value.trim(); if (!name) return $("b-name").focus();
+  await api("/api/bar", {method: "POST", body: {name, category: $("b-cat").value, volume_ml: +$("b-vol").value || null}});
+  $("b-name").value = ""; $("b-vol").value = ""; toast("Добавлено"); loadBar();
+}
+async function cycleLevel(id, level) { await api(`/api/bar/${id}`, {method: "PATCH", body: {level: NEXT[level]}}); loadBar(); }
+async function delBottle(id) {
+  const ok = tg?.showConfirm ? await new Promise(r => tg.showConfirm("Убрать бутылку из бара?", r)) : confirm("Убрать бутылку из бара?");
+  if (ok) { await api(`/api/bar/${id}`, {method: "DELETE"}); loadBar(); }
+}
+function askFromBar() { showTab("chat"); quick("Что сделать сегодня из моего бара? И какую одну бутылку стоит докупить?"); }
+
+// ---------- цены ----------
+async function loadMeta() {
+  const s = await api("/api/catalog");
+  const when = s.last_sync ? new Date(s.last_sync.at * 1000).toLocaleString("ru-RU", {day: "numeric", month: "long", hour: "2-digit", minute: "2-digit"}) : "ещё не обновлялось";
+  $("p-meta").textContent = `${s.venues} магазинов на Wolt · ${s.offers.toLocaleString("ru-RU")} позиций · обновлено ${when}`;
+}
+$("p-q").addEventListener("keydown", e => { if (e.key === "Enter") searchPrices(); });
+async function searchPrices() {
+  const q = $("p-q").value.trim(); if (!q) return;
+  $("p-res").innerHTML = `<div class="empty">Ищу…</div>`;
+  const res = await api("/api/prices?q=" + encodeURIComponent(q));
+  if (!res.length) { $("p-res").innerHTML = `<div class="empty">Не нашёл в каталогах. Спроси бармена — он поищет в интернете.</div>`; return; }
+  $("p-res").innerHTML = res.map(g => `
+    <div class="card">
+      <div class="name">${esc(g.name)}${g.volume_ml ? ` <span class="muted">${g.volume_ml} мл</span>` : ""}</div>
+      <div class="row" style="margin:4px 0">
+        <div class="price grow">${g.min_price.toFixed(2)}${g.max_price > g.min_price ? "–" + g.max_price.toFixed(2) : ""} ₼</div>
+        <div class="muted">сред. ${g.avg_price.toFixed(2)} · ${g.n_offers} маг.</div>
+      </div>
+      ${g.cheapest.map(c => `<div class="muted">• <a style="color:inherit" href="${esc(c.url)}" target="_blank">${esc(c.venue)}</a> — ${c.price_azn.toFixed(2)} ₼${c.original_price_azn ? ` <s>${c.original_price_azn.toFixed(2)}</s>` : ""}</div>`).join("")}
+    </div>`).join("");
+}
+
+// ---------- чат ----------
+let photo = null;
+async function loadChat() {
+  const h = await api("/api/history");
+  $("chatlog").innerHTML = "";
+  h.forEach(m => addMsg(m.role, m.content));
+  window.scrollTo(0, document.body.scrollHeight);
+}
+function addMsg(role, text) {
+  const d = document.createElement("div"); d.className = "msg " + role;
+  d.innerHTML = role === "assistant" ? md(text) : esc(text);
+  $("chatlog").appendChild(d); window.scrollTo(0, document.body.scrollHeight);
+}
+function quick(t) { $("c-text").value = t; sendChat(); }
+function photoPicked() { const f = $("c-photo").files[0]; $("c-photo-name").textContent = f ? "📎 " + f.name : ""; }
+async function readPhoto(file) {
+  // сжимаем до 1568px — этого хватает, чтобы прочитать этикетку
+  const img = await createImageBitmap(file);
+  const k = Math.min(1, 1568 / Math.max(img.width, img.height));
+  const c = document.createElement("canvas"); c.width = img.width * k; c.height = img.height * k;
+  c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", 0.85).split(",")[1];
+}
+async function sendChat() {
+  const text = $("c-text").value.trim(); const file = $("c-photo").files[0];
+  if (!text && !file) return;
+  $("c-send").disabled = true; $("typing").hidden = false;
+  addMsg("user", (file ? "📷 " : "") + (text || "Что это за напиток?"));
+  $("c-text").value = ""; $("c-photo").value = ""; $("c-photo-name").textContent = "";
+  try {
+    const body = {text};
+    if (file) body.image_base64 = await readPhoto(file);
+    const r = await api("/api/chat", {method: "POST", body});
+    addMsg("assistant", r.reply);
+    loaded.bar = false; loaded.diary = false; // агент мог изменить бар/дневник
+  } catch (e) { addMsg("assistant", "Не получилось ответить, попробуй ещё раз."); }
+  $("c-send").disabled = false; $("typing").hidden = true;
+}
+$("c-text").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendChat(); } });
+async function clearChat() { await api("/api/history", {method: "DELETE"}); $("chatlog").innerHTML = ""; }
+
+// ---------- дневник ----------
+async function loadDiary() {
+  const list = await api("/api/tastings");
+  $("t-list").innerHTML = list.length ? "<h3>Записи</h3>" + list.map(t => `
+    <div class="card row">
+      <div class="grow"><div class="name">${esc(t.name)}</div>
+        <div class="muted">${[t.category, t.price_azn && t.price_azn + " ₼", t.place, new Date(t.created_at * 1000).toLocaleDateString("ru-RU")].filter(Boolean).map(esc).join(" · ")}</div>
+        ${t.notes ? `<div style="margin-top:4px">${esc(t.notes)}</div>` : ""}</div>
+      ${t.rating ? `<div class="price">${t.rating}<span class="muted">/10</span></div>` : ""}
+      <button class="ghost" onclick="delTasting(${t.id})">✕</button>
+    </div>`).join("") : `<div class="empty">Пока пусто. Оценивай то, что пробуешь, — бармен будет точнее советовать.</div>`;
+}
+async function addTasting() {
+  const name = $("t-name").value.trim(); if (!name) return $("t-name").focus();
+  await api("/api/tastings", {method: "POST", body: {name, rating: +$("t-rating").value || null,
+    price_azn: +$("t-price").value || null, notes: $("t-notes").value.trim() || null}});
+  ["t-name", "t-price", "t-notes"].forEach(i => $(i).value = ""); $("t-rating").value = "";
+  toast("Записано"); loadDiary();
+}
+async function delTasting(id) { await api(`/api/tastings/${id}`, {method: "DELETE"}); loadDiary(); }
+
+// ---------- счётчик ----------
+async function loadCount() {
+  const s = await api("/api/drinks");
+  $("s-24").textContent = s.units_24h; $("s-7").textContent = s.units_7d; $("s-days").textContent = s.drinking_days_7d;
+  $("s-limit").value = s.weekly_limit ?? "";
+  const pct = s.weekly_limit ? Math.min(100, s.units_7d / s.weekly_limit * 100) : 0;
+  $("s-fill").style.width = pct + "%"; $("s-fill").classList.toggle("over", s.weekly_limit && s.units_7d > s.weekly_limit);
+  $("d-list").innerHTML = s.recent.length ? s.recent.map(d => `
+    <div class="card row"><div class="grow">${esc(d.name)} <span class="muted">${d.volume_ml} мл · ${d.abv}%</span>
+      <div class="muted">${new Date(d.created_at * 1000).toLocaleString("ru-RU", {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"})}</div></div>
+      <b>${d.units}</b><button class="ghost" onclick="delDrink(${d.id})">✕</button></div>`).join("")
+    : `<div class="empty">Записей нет.</div>`;
+}
+async function addDrink(name, ml, abv) { await api("/api/drinks", {method: "POST", body: {name, volume_ml: ml, abv}}); tg?.HapticFeedback?.impactOccurred("light"); loadCount(); }
+async function delDrink(id) { await api(`/api/drinks/${id}`, {method: "DELETE"}); loadCount(); }
+async function saveLimit() { const v = parseFloat($("s-limit").value); await api("/api/limit", {method: "PUT", body: {limit: isNaN(v) ? null : v}}); loadCount(); }
+
+loaded.bar = true; loadBar();
+</script>
+</body>
+</html>
