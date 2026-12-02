@@ -15,11 +15,14 @@ function locate() {
     res(LOC);
   }, (e) => { toast(e.code === 1 ? "Разреши сайту доступ к месту в настройках Chrome" : "Не получилось узнать место"); res(LOC); }, { timeout: 12000, maximumAge: 300000 }));
 }
-function km(vi) { // по прямой
-  const ll = CAT.venues[vi]?.ll; if (!LOC || !ll) return null;
+function kmTo(ll) { // по прямой
+  if (!LOC || !ll) return null;
   const r = Math.PI / 180, a = Math.sin((ll[0] - LOC.lat) * r / 2) ** 2 + Math.cos(LOC.lat * r) * Math.cos(ll[0] * r) * Math.sin((ll[1] - LOC.lon) * r / 2) ** 2;
   return 12742 * Math.asin(Math.sqrt(a));
 }
+const branch = (v) => (v.br?.length && LOC ? v.br.reduce((a, b) => (kmTo(b) < kmTo(a) ? b : a)) : null); // ближайший филиал сети
+const place = (vi) => { const v = CAT.venues[vi]; return v?.br ? branch(v) : v?.ll; };
+const km = (vi) => kmTo(place(vi));
 const kmText = (d) => (d < 1 ? `${Math.max(50, Math.round(d * 20) * 50)} м` : `${fmt(Math.round(d * 10) / 10)} км`);
 function openNow(vi, now = Date.now()) { // время бакинское (UTC+4), даже если телефон в другом поясе
   const hr = CAT.venues[vi]?.hr; if (!hr) return null;
@@ -31,10 +34,11 @@ function openNow(vi, now = Date.now()) { // время бакинское (UTC+4
 }
 function shopLine(vi, short) { const d = km(vi), o = openNow(vi); return [short ? CAT.venues[vi].name : "", d !== null ? kmText(d) : "", !short && o ? o.text : ""].filter(Boolean).join(" · "); }
 function shopRow(vi, price, orig) {
-  const v = CAT.venues[vi], o = openNow(vi), d = km(vi);
-  const sub = [d !== null ? kmText(d) : "", o ? `<span class="${o.on ? (o.left < 60 ? "acc" : "good") : "bad"}">${o.text}</span>` : ""].filter(Boolean).join(" · ");
-  return `<div class="shop"><a class="go" href="https://wolt.com/az/aze/baku/venue/${encodeURIComponent(v.slug)}" target="_blank" rel="noopener"><span>${esc(v.name)}${sub ? `<br><span class="small muted">${sub}</span>` : ""}</span><span><b>${azn(price)}</b>${orig ? `<s>${azn(orig)}</s>` : ""}</span></a>
-    ${v.ll ? `<a class="map" href="https://www.google.com/maps/search/?api=1&query=${v.ll[0]},${v.ll[1]}" target="_blank" rel="noopener" aria-label="На карте">${ic("pin")}</a>` : ""}</div>`;
+  const v = CAT.venues[vi], o = openNow(vi), d = km(vi), ll = place(vi), slug = v.br && v.slug !== "neptun.az" ? branch(v)?.[2] || v.slug : v.slug;
+  const href = v.slug === "neptun.az" ? "https://neptun.az/" : `https://wolt.com/az/aze/baku/venue/${encodeURIComponent(slug)}`;
+  const sub = [v.br ? (v.slug === "neptun.az" ? "цена на сайте" : `сеть, ${v.br.length} ${plural(v.br.length, "филиал", "филиала", "филиалов")}`) : "", d !== null ? kmText(d) : "", o ? `<span class="${o.on ? (o.left < 60 ? "acc" : "good") : "bad"}">${o.text}</span>` : ""].filter(Boolean).join(" · ");
+  return `<div class="shop"><a class="go" href="${href}" target="_blank" rel="noopener"><span>${esc(v.name)}${sub ? `<br><span class="small muted">${sub}</span>` : ""}</span><span><b>${azn(price)}</b>${orig ? `<s>${azn(orig)}</s>` : ""}</span></a>
+    ${ll ? `<a class="map" href="https://www.google.com/maps/search/?api=1&query=${ll[0]},${ll[1]}" target="_blank" rel="noopener" aria-label="На карте">${ic("pin")}</a>` : ""}</div>`;
 }
 const shopChips = (show) => (show ? `<div class="chips wrap">${[["cheap", "Дешевле"], ["near", "Рядом"], ["open", "Открыто сейчас"]].map(([k, n]) => `<button class="chip ${shopSort === k ? "on" : ""}" onclick="setShopSort('${k}')">${n}</button>`).join("")}</div>` : "");
 async function setShopSort(k) { if (k === "near" && !(await locate())) return; shopSort = k; repaint(); }
@@ -93,45 +97,51 @@ function openBudget() {
 
 // ---------- МЕНЮ ДЛЯ ГОСТЕЙ ----------
 // в ссылке: число рецептов + по биту на коктейль, поэтому она короткая и бутылки хозяина не выдаёт
+const b64 = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const unb64 = (t) => atob(t.replace(/-/g, "+").replace(/_/g, "/"));
 function menuCode(list) {
-  const bytes = new Uint8Array(Math.ceil(COCK.length / 8)); const ids = COCK.map((c) => c.id).sort();
-  for (const c of list) { const i = ids.indexOf(c.id); bytes[i >> 3] |= 1 << (i & 7); }
-  return `${COCK.length}.${btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")}`;
+  const bytes = new Uint8Array(Math.ceil(BASE.length / 8)), ids = BASE.map((c) => c.id).sort();
+  for (const c of list) { const i = ids.indexOf(c.id); if (i >= 0) bytes[i >> 3] |= 1 << (i & 7); }
+  const own = list.filter((c) => c.own).slice(0, 8).map((c) => [c.id, c.n, c.ing.map((i) => i.ru || i.en)]);
+  return [BASE.length, b64(bytes), S.q?.topic || "", own.length ? b64(new TextEncoder().encode(JSON.stringify(own))) : ""].join(".").replace(/\.+$/, "");
 }
+let guestOwn = [];
 function menuList(code) {
-  const [n, data] = String(code).split("."); if (+n !== COCK.length || !data) return null;
+  const [n, data, , own] = String(code).split("."); if (+n !== BASE.length || !data) return null;
   try {
-    const b = atob(data.replace(/-/g, "+").replace(/_/g, "/")), ids = COCK.map((c) => c.id).sort();
-    const on = new Set(ids.filter((_, i) => b.charCodeAt(i >> 3) >> (i & 7) & 1));
-    return COCK.filter((c) => on.has(c.id)).sort((a, b) => classic(b) - classic(a));
+    const b = unb64(data), ids = BASE.map((c) => c.id).sort(), on = new Set(ids.filter((_, i) => b.charCodeAt(i >> 3) >> (i & 7) & 1));
+    guestOwn = own ? JSON.parse(new TextDecoder().decode(Uint8Array.from(unb64(own), (x) => x.charCodeAt(0)))).filter((x) => OWN_ID.test(x[0]) && Array.isArray(x[2])).slice(0, 8).map(([id, name, ing]) => ({ id, n: String(name).slice(0, 60), own: 1, img: "", glass: "", alc: "", ing: ing.slice(0, 15).map((t) => ({ en: String(t).slice(0, 60), kind: "buy" })) })) : [];
+    return guestOwn.concat(BASE.filter((c) => on.has(c.id)).sort((x, y) => classic(y) - classic(x)));
   } catch (e) { return null; }
 }
 let gMode = "can";
 function openGuests() {
   openSheet(() => {
     const can = COCK.filter(canMake);
-    const sets = { can: ["Всё, что могу", can], classic: ["Только классика", can.filter(classic)], fav: ["Мои избранные", COCK.filter((c) => S.cfav.includes(c.id))] };
+    const sets = { can: ["Всё, что могу", can], classic: ["Только классика", can.filter(classic)], fav: ["Мои избранные", COCK.filter((c) => S.cfav.includes(c.id))], own: ["Мои рецепты", COCK.filter((c) => c.own)] };
     const list = sets[gMode][1];
     const head = `<h2>Меню для гостей</h2><p class="muted small">Гость наводит камеру на код и видит фото и состав коктейлей. Ставить ничего не нужно.</p><div class="chips wrap">${Object.entries(sets).map(([k, [n, l]]) => `<button class="chip ${gMode === k ? "on" : ""}" onclick="gMode='${k}';repaint()">${n} (${l.length})</button>`).join("")}</div>`;
     if (!list.length) return `${head}<div class="empty">${ic("qr")}${gMode === "fav" ? "В избранном пока пусто." : "Поставь бутылки в «Мой бар», тогда будет что показать."}</div>`;
     const url = `${location.origin}${location.pathname}#g=${menuCode(list)}`;
     return [`${head}${qrSvg(url)}<div class="btns"><button class="btn" id="g-share">Отправить ссылку</button><button class="btn ghost" id="g-look">Посмотреть как гость</button></div>
+      ${S.q ? `<button class="btn ghost wide" onclick="openOrders()">Заказы (${S.q.list.length})</button>` : `<button class="btn ghost wide" onclick="ordersOn()">Принимать заказы в приложение</button><p class="small muted">Заказы идут через открытый сервис ntfy.sh: туда уходит имя гостя и коктейль, хранится 12 часов.</p>`}
       <p class="small muted">Меню — снимок на сейчас: кончится бутылка, покажи код заново. Твои бутылки и записи гость не видит.</p>`, () => {
       $("g-share").onclick = () => share("Меню бара", `Что налить? ${list.length} ${plural(list.length, "коктейль", "коктейля", "коктейлей")}`, url);
       $("g-look").onclick = () => openMenu(menuCode(list));
     }];
   });
 }
+let gTopic = "";
 function openMenu(code) {
-  const list = menuList(code);
-  openSheet(() => list?.length ? `<h2>Меню бара</h2><p class="muted small">Выбери коктейль и отправь заказ хозяину.</p><div class="grid">${list.map((c) => `<button class="pcard" onclick="openGuestCocktail('${c.id}')"><div class="ph dark"><img loading="lazy" src="${esc(c.img)}/small" alt=""></div><div class="info"><div class="nm"><b>${esc(c.n)}</b></div><div class="sub">${esc(c.ing.filter((i) => i.kind !== "basic").map((i) => i.ru || i.en).join(", "))}</div></div></button>`).join("")}</div>`
+  const list = menuList(code), t = String(code).split(".")[2] || ""; gTopic = TOPIC.test(t) ? t : "";
+  openSheet(() => list?.length ? `<h2>Меню бара</h2><p class="muted small">Выбери коктейль и отправь заказ хозяину.</p><div class="grid">${list.map((c) => `<button class="pcard" onclick="openGuestCocktail('${c.id}')"><div class="ph dark"><img loading="lazy" src="${esc(cimg(c, true))}" alt=""></div><div class="info"><div class="nm"><b>${esc(c.n)}</b></div><div class="sub">${esc(c.ing.filter((i) => i.kind !== "basic").map((i) => i.ru || i.en).join(", "))}</div></div></button>`).join("")}</div>`
     : `<h2>Меню бара</h2><div class="empty">${ic("qr")}Эта ссылка устарела или повреждена. Попроси хозяина показать код ещё раз.</div>`);
 }
 function openGuestCocktail(id) {
-  const c = COCK.find((x) => x.id === id), u = cocktailUnits(c);
-  openSheet(() => [`<div class="hero dark"><img src="${esc(c.img)}" alt=""></div><h2>${esc(c.n)}</h2><div class="muted">${esc([c.glass, c.alc === "Non alcoholic" ? "без алкоголя" : u ? `≈ ${fmt(u)} ${plural(Math.round(u), "порция", "порции", "порций")} спирта` : ""].filter(Boolean).join(" · "))}</div>
-    <h3>Из чего</h3><div class="card">${c.ing.map((i) => `<div class="ing"><span>${esc(cap(i.ru || i.en))}</span></div>`).join("")}</div><button class="btn wide" id="g-want">Хочу этот</button>`, () => {
-    $("g-want").onclick = () => share(c.n, `Налей мне ${c.n}, пожалуйста`);
+  const c = guestOwn.find((x) => x.id === id) || BASE.find((x) => x.id === id), u = cocktailUnits(c), topic = gTopic;
+  openSheet(() => [`<div class="hero dark"><img src="${esc(cimg(c))}" alt=""></div><h2>${esc(c.n)}</h2><div class="muted">${esc([c.glass, c.alc === "Non alcoholic" ? "без алкоголя" : u ? `≈ ${fmt(u)} ${plural(Math.round(u), "порция", "порции", "порций")} спирта` : ""].filter(Boolean).join(" · "))}</div>
+    <h3>Из чего</h3><div class="card">${c.ing.map((i) => `<div class="ing"><span>${esc(cap(i.ru || i.en))}</span></div>`).join("")}</div>${topic ? `<div class="form"><input id="g-name" maxlength="20" placeholder="Как тебя зовут" value="${esc(localStorage.getItem("barbaku.guest") || "")}"></div><p class="small muted">Имя и заказ уйдут хозяину через ntfy.sh.</p>` : ""}<button class="btn wide" id="g-want">Хочу этот</button>`, () => {
+    $("g-want").onclick = () => topic ? guestOrder(c, topic) : share(c.n, `Налей мне ${c.n}, пожалуйста`);
   }]);
 }
 
@@ -157,14 +167,14 @@ function openCook(id) {
       hold(); document.addEventListener("visibilitychange", back2);
       onLeave = () => { clearInterval(timer); document.removeEventListener("visibilitychange", back2); wake?.release().catch(() => {}); wake = null; };
       $("ck-prev").onclick = () => { if (cookI) { cookI--; paint(); } else back(); };
-      $("ck-next").onclick = () => { if (cookI + 1 < total) { cookI++; paint(); } else { toast("Готово. Твоё здоровье!"); back(); } };
+      $("ck-next").onclick = () => { if (cookI + 1 < total) { cookI++; paint(); } else { back(); setTimeout(() => cheer("Готово!"), 350); } };
       if (sec) $("tm-go").onclick = () => {
         if (timer) { clearInterval(timer); timer = null; $("tm").classList.remove("run"); $("tm-n").textContent = clock(sec); $("tm-go").textContent = "Старт"; return; }
-        const end = Date.now() + sec * 1000; $("tm").classList.add("run"); $("tm-go").textContent = "Стоп"; navigator.vibrate?.(30);
+        const end = Date.now() + sec * 1000; $("tm").classList.add("run"); $("tm-go").textContent = "Стоп"; navigator.vibrate?.(30); sound("shake");
         timer = setInterval(() => {
           const left = Math.ceil((end - Date.now()) / 1000);
           $("tm-n").textContent = clock(Math.max(0, left));
-          if (left <= 0) { clearInterval(timer); timer = null; $("tm").classList.remove("run"); $("tm-go").textContent = "Ещё раз"; navigator.vibrate?.([200, 100, 200]); }
+          if (left <= 0) { clearInterval(timer); timer = null; $("tm").classList.remove("run"); $("tm-go").textContent = "Ещё раз"; navigator.vibrate?.([200, 100, 200]); sound("bell"); }
         }, 200);
       };
     }];

@@ -133,19 +133,17 @@ async def fetch_venue(client: httpx.AsyncClient, slug: str) -> list[dict]:
     cat_of = _walk_categories(data.get("categories"))
     raw_items = list(data.get("items", []))
     if data.get("loading_strategy") == "partial":
-        # большие каталоги отдаются по категориям — догружаем каждую алкогольную
+        # большие каталоги отдаются по разделам и страницам — догружаем каждый алкогольный
         for c in data.get("categories") or []:
-            if _skip_category(c.get("name") or ""):
-                continue
-            cr = await client.get(CATEGORY_URL.format(slug=slug, cat=c["slug"]))
-            if cr.status_code != 200:
-                raise RuntimeError(f"{c['slug']}: HTTP {cr.status_code}")
-            cd = cr.json()
-            cat_of.update(_walk_categories([cd.get("category") or {}]))
-            for iid in {i.get("id") for i in cd.get("items", [])} - set(cat_of):
-                cat_of[iid] = c.get("name") or ""
-            raw_items += cd.get("items", [])
-            await asyncio.sleep(0.3)
+            for leaf in c.get("subcategories") or [c]:
+                if _skip_category(c.get("name") or "") or _skip_category(leaf.get("name") or ""):
+                    continue
+                label = c["name"] if leaf is c else f"{c['name']} / {leaf['name']}"
+                part = await category_items(client, slug, leaf["slug"])
+                for it in part:
+                    cat_of.setdefault(it.get("id"), label)
+                raw_items += part
+                await asyncio.sleep(0.4)
     items = []
     seen = set()
     for it in raw_items:
@@ -153,20 +151,49 @@ async def fetch_venue(client: httpx.AsyncClient, slug: str) -> list[dict]:
             continue
         seen.add(it.get("id"))
         cat = cat_of.get(it.get("id"), "")
-        price = it.get("price")
-        if not price or not it.get("name") or _skip_category(cat):
+        if not it.get("price") or not it.get("name") or _skip_category(cat):
             continue
-        name = it["name"].strip()
-        items.append({
-            "item_id": it["id"],
-            "name": name,
-            "category": cat,
-            "volume_ml": db.parse_volume_ml(name) or db.parse_volume_ml(it.get("description") or ""),
-            "price_azn": price / 100,
-            "original_price_azn": (it.get("original_price") or 0) / 100 or None,
-            "image_url": ((it.get("images") or [{}])[0] or {}).get("url"),
-        })
+        items.append(item_row(it, it["name"].strip(), cat))
     return items
+
+
+async def category_items(client: httpx.AsyncClient, slug: str, cat: str, get=None) -> list[dict]:
+    """Все страницы одного раздела."""
+    out, token = [], None
+    for _ in range(20):
+        url = CATEGORY_URL.format(slug=slug, cat=cat) + (f"&page_token={token}" if token else "")
+        r = await (get(client, url) if get else client.get(url))
+        if r.status_code != 200:
+            raise RuntimeError(f"{cat}: HTTP {r.status_code}")
+        d = r.json()
+        out += d.get("items", [])
+        token = (d.get("metadata") or {}).get("next_page_token")
+        if not token:
+            break
+        await asyncio.sleep(0.4)
+    return out
+
+
+def item_row(it: dict, name: str, cat: str) -> dict:
+    return {
+        "item_id": it["id"],
+        "name": name,
+        "category": cat,
+        "volume_ml": db.parse_volume_ml(name) or db.parse_volume_ml(it.get("description") or ""),
+        "price_azn": it["price"] / 100,
+        "original_price_azn": (it.get("original_price") or 0) / 100 or None,
+        "image_url": ((it.get("images") or [{}])[0] or {}).get("url"),
+    }
+
+
+def store(c, source: str, slug: str, items: list[dict], ts: int) -> None:
+    """Снимок магазина целиком: что пропало из каталога — удаляем."""
+    c.execute("DELETE FROM offers WHERE source=? AND venue_slug=?", (source, slug))
+    c.executemany(
+        "INSERT OR REPLACE INTO offers(source,venue_slug,item_id,name,norm_key,category,volume_ml,"
+        "price_azn,original_price_azn,image_url,seen_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+        [(source, slug, it["item_id"], it["name"], db.norm_key(it["name"]), it["category"], it["volume_ml"],
+          it["price_azn"], it["original_price_azn"], it["image_url"], ts) for it in items])
 
 
 async def sync(progress=None) -> dict:
@@ -192,13 +219,7 @@ async def sync(progress=None) -> dict:
                           (slug, v["name"], v["address"], v["rating"], ts))
                 if v.get("loc"):
                     c.execute("UPDATE venues SET lon=?, lat=? WHERE slug=?", (*v["loc"], slug))
-                # снимок магазина целиком: что пропало из каталога — удаляем
-                c.execute("DELETE FROM offers WHERE source='wolt' AND venue_slug=?", (slug,))
-                c.executemany(
-                    "INSERT OR REPLACE INTO offers(source,venue_slug,item_id,name,norm_key,category,volume_ml,"
-                    "price_azn,original_price_azn,image_url,seen_at) VALUES('wolt',?,?,?,?,?,?,?,?,?,?)",
-                    [(slug, it["item_id"], it["name"], db.norm_key(it["name"]), it["category"], it["volume_ml"],
-                      it["price_azn"], it["original_price_azn"], it["image_url"], ts) for it in items])
+                store(c, "wolt", slug, items, ts)
             total += len(items)
             if progress:
                 progress(i, len(venues), v["name"], len(items))
@@ -206,16 +227,23 @@ async def sync(progress=None) -> dict:
 
         if not venues or len(failed) > len(venues) * 0.3:
             raise RuntimeError(f"не ответили {len(failed)} магазинов из {len(venues)}, попробуем позже")
+        from . import chains
+        try:
+            chain_res = await chains.sync(client)
+        except Exception as e:  # список сетей не открылся — алкомаркеты всё равно обновлены
+            log.warning("сети: %s", e)
+            chain_res = {"ошибка": str(e)}
+        total += sum(n for n in chain_res.values() if isinstance(n, int))
         log.info("Часы работы обновлены: %d", await refresh_info(client))
 
     with db.session() as c:
-        c.execute("DELETE FROM offers WHERE source='wolt' AND seen_at < ?", (db.now() - STALE,))
+        c.execute("DELETE FROM offers WHERE seen_at < ?", (db.now() - STALE,))
         c.execute("DELETE FROM venues WHERE updated_at < ?", (db.now() - STALE,))
         c.execute(
             """INSERT OR REPLACE INTO price_history(norm_key, volume_ml, day, min_price, avg_price, max_price, n_offers)
                SELECT norm_key, volume_ml, date('now','+4 hours'), min(price_azn), round(avg(price_azn),2),
                       max(price_azn), count(*) FROM offers GROUP BY norm_key, volume_ml""")
-        summary = {"at": db.now(), "venues": len(venues), "failed": len(failed), "offers": total,
+        summary = {"at": db.now(), "venues": len(venues), "failed": len(failed), "offers": total, "chains": chain_res,
                    "seconds": round(time.time() - started)}
         c.execute("INSERT OR REPLACE INTO meta(k,v) VALUES('last_sync', ?)", (json.dumps(summary),))
     log.info("Сбор цен завершён: %s", summary)

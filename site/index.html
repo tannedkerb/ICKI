@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0d1210">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="description" content="Игорь — карманный бармен Баку: цены ста магазинов, коктейли из вашего бара, вечеринка и списки покупок">
+<meta name="description" content="Игорь — карманный бармен Баку: цены алкомаркетов и супермаркетов, коктейли из вашего бара, вечеринка и списки покупок">
 <title>Игорь</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
@@ -17,6 +17,7 @@
 <body>
 <header class="top">
   <h1 id="title">Игорь</h1>
+  <button class="icon-btn" id="orders-btn" style="margin-left:auto;margin-right:8px" aria-label="Заказы гостей" hidden><svg class="i"><use href="#i-glass"/></svg><b id="orders-n" hidden></b></button>
   <button class="icon-btn" id="list-btn" aria-label="Список покупок"><svg class="i"><use href="#i-cart"/></svg><b id="list-n" hidden></b></button>
 </header>
 
@@ -53,6 +54,7 @@
       <button class="chip" data-m="one">Не хватает одной</button>
       <button class="chip on" data-m="classic">Классика</button>
       <button class="chip" data-m="fav">Избранные</button>
+      <button class="chip" data-m="own">Свои</button>
       <button class="chip" data-m="all">Все</button>
     </div>
     <div class="chips thin" id="cbase"></div>
@@ -103,6 +105,7 @@
   <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
 </svg>
 <script src="qr.js"></script>
+<script src="life.js"></script>
 <script src="more.js"></script>
 <script src="app.js"></script>
 </body>

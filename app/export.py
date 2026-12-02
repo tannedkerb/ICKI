@@ -33,6 +33,8 @@ def wine_color(name: str) -> str | None:
     return None
 
 
+# магазины кладут в «местное» и чужое
+FOREIGN = re.compile(r"mukuzani|pirosmani|marani|iveria|kindzmar|khvanch|alazan|akhashen|tbil|donnafugata|abrau|ponte|lunato|aleksandrov|castello|domashnee", re.I)
 MIN_SHARE = 0.45  # цена ниже 45% медианы по магазинам — почти всегда ошибка магазина или другой товар
 
 
@@ -73,7 +75,9 @@ def _venue(v: dict) -> dict:
     out = {"slug": v["slug"], "name": v["name"]}
     if v["lat"]:
         out["ll"] = [round(v["lat"], 5), round(v["lon"], 5)]
-    if v["address"] and "virtual venue" not in v["address"].lower():
+    if v["branches"]:
+        out["br"] = json.loads(v["branches"])  # сеть: [широта, долгота, филиал на Wolt]
+    elif v["address"] and "virtual venue" not in v["address"].lower():
         out["ad"] = v["address"]
     hours = json.loads(v["hours"] or "[]")
     # у части магазинов в расписании Wolt заполнен один день недели — такому не верим
@@ -138,7 +142,8 @@ def export_catalog() -> dict:
         if abv:
             p["a"] = abv
         fl = next((f for o in g["offers"] if (f := classify.flag(o["name"]))), None)
-        if not fl and any(re.search(r"azerb|local (wine|vodka|beer)", o["category"] or "", re.I) for o in g["offers"]):
+        local = sum(bool(re.search(r"azerb|local (wine|vodka|beer)", o["category"] or "", re.I)) for o in g["offers"])
+        if not fl and local * 2 >= len(g["offers"]) and not FOREIGN.search(name):
             fl = "AZ"
         if fl:
             p["cc"] = fl
