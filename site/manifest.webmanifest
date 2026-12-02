@@ -1,14 +1,20 @@
 {
-  "name": "Бар Баку",
-  "short_name": "Бар Баку",
-  "description": "Цены на алкоголь в Баку, мой бар, коктейли и дневник вкусов",
+  "id": "/ICKI/",
+  "name": "Игорь — бармен Баку",
+  "short_name": "Игорь",
+  "description": "Цены ста магазинов Баку, коктейли из вашего бара, вечеринка и списки покупок",
   "lang": "ru",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#16120f",
-  "theme_color": "#16120f",
+  "background_color": "#0d1210",
+  "theme_color": "#0d1210",
+  "shortcuts": [
+    { "name": "Сканер", "url": "./#scan", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Список покупок", "url": "./#list", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Рулетка", "url": "./#roulette", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
+  ],
   "icons": [
     { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },

@@ -3,108 +3,102 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#16120f">
+<meta name="theme-color" content="#0d1210">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="description" content="Цены на алкоголь в Баку, мой бар, коктейли и дневник вкусов">
-<title>Бар Баку</title>
+<meta name="description" content="Игорь — карманный бармен Баку: цены ста магазинов, коктейли из вашего бара, вечеринка и списки покупок">
+<title>Игорь</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700&display=swap" media="print" onload="this.media='all'">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header class="top">
-  <h1 id="title">Каталог</h1>
-  <button class="icon-btn" id="menu-btn" aria-label="Настройки" hidden>⚙️</button>
+  <h1 id="title">Игорь</h1>
+  <button class="icon-btn" id="list-btn" aria-label="Список покупок"><svg class="i"><use href="#i-cart"/></svg><b id="list-n" hidden></b></button>
 </header>
 
 <main>
-  <!-- КАТАЛОГ -->
-  <section class="tab on" id="tab-catalog">
+  <section class="tab on" id="tab-home"><div id="home"></div></section>
+
+  <section class="tab" id="tab-catalog">
     <div class="search">
-      <input id="q" type="search" placeholder="Jameson, Savalan, просекко…" enterkeyhint="search" autocomplete="off">
+      <input id="q" type="search" placeholder="Jameson, савалан, просекко…" enterkeyhint="search" autocomplete="off" aria-label="Поиск в каталоге">
+      <button class="sq" id="scan-btn" aria-label="Сканировать штрихкод"><svg class="i"><use href="#i-scan"/></svg></button>
+      <button class="sq" id="filter-btn" aria-label="Фильтры"><svg class="i"><use href="#i-filter"/></svg></button>
     </div>
     <div class="chips" id="types"></div>
-    <div class="row between small">
-      <span class="muted" id="count"></span>
-      <select id="sort" class="mini">
-        <option value="pop">Популярные</option>
-        <option value="cheap">Дешевле</option>
-        <option value="exp">Дороже</option>
-        <option value="deal">Скидки</option>
-      </select>
-    </div>
+    <div class="chips thin" id="active"></div>
+    <p class="muted small" id="count"></p>
     <div class="grid" id="grid"></div>
-    <button class="more" id="more" hidden>Показать ещё</button>
+    <div id="sentinel"></div>
     <p class="muted foot" id="updated"></p>
   </section>
 
-  <!-- БАР -->
   <section class="tab" id="tab-bar">
     <div id="bar-list"></div>
-    <button class="btn wide" onclick="openAddBottle()">＋ Добавить бутылку</button>
+    <button class="btn wide" onclick="openAddBottle()">Добавить бутылку</button>
+    <div id="unlock"></div>
   </section>
 
-  <!-- КОКТЕЙЛИ -->
   <section class="tab" id="tab-cocktails">
-    <div class="search"><input id="cq" type="search" placeholder="Мохито, негрони, водка…" autocomplete="off"></div>
+    <div class="search">
+      <input id="cq" type="search" placeholder="Мохито, негрони, водка…" autocomplete="off" aria-label="Поиск коктейлей">
+      <button class="sq" onclick="openRoulette()" aria-label="Рулетка"><svg class="i"><use href="#i-dice"/></svg></button>
+    </div>
     <div class="chips" id="cmodes">
-      <button class="chip on" data-m="can">Можно сделать</button>
-      <button class="chip" data-m="one">Не хватает 1</button>
+      <button class="chip" data-m="can">Могу сделать</button>
+      <button class="chip" data-m="one">Не хватает одной</button>
+      <button class="chip on" data-m="classic">Классика</button>
+      <button class="chip" data-m="fav">Избранные</button>
       <button class="chip" data-m="all">Все</button>
     </div>
+    <div class="chips thin" id="cbase"></div>
     <p class="muted small" id="c-hint"></p>
     <div class="grid" id="cgrid"></div>
     <button class="more" id="cmore" hidden>Показать ещё</button>
     <p class="muted foot">Рецепты: TheCocktailDB.com</p>
   </section>
 
-  <!-- ДНЕВНИК -->
-  <section class="tab" id="tab-diary">
-    <div id="diary-list"></div>
-    <button class="btn wide" onclick="openTasting()">＋ Записать впечатление</button>
-  </section>
-
-  <!-- СЧЁТЧИК -->
-  <section class="tab" id="tab-count">
-    <div class="stats">
-      <div class="stat"><b id="s-24">0</b><span>порций за 24 ч</span></div>
-      <div class="stat"><b id="s-7">0</b><span>за 7 дней</span></div>
-      <div class="stat"><b id="s-days">0</b><span>дней из 7</span></div>
-    </div>
-    <div class="card">
-      <div class="row between"><span>Лимит в неделю</span>
-        <input id="s-limit" class="mini num" type="number" inputmode="decimal" placeholder="—"></div>
-      <div class="track"><div class="fill" id="s-fill"></div></div>
-      <p class="muted small">1 порция = 10 г спирта ≈ 330 мл пива 5% · 125 мл вина 12% · 30 мл крепкого 40%</p>
-    </div>
-    <div class="chips wrap">
-      <button class="chip" onclick="addDrink('Пиво',500,5)">🍺 Пиво 0.5</button>
-      <button class="chip" onclick="addDrink('Бокал вина',150,12.5)">🍷 Вино</button>
-      <button class="chip" onclick="addDrink('Крепкое 50 мл',50,40)">🥃 50 мл</button>
-      <button class="chip" onclick="addDrink('Коктейль',60,40)">🍸 Коктейль</button>
-      <button class="chip" onclick="addDrink('Игристое',150,11.5)">🥂 Игристое</button>
-    </div>
-    <div id="d-list"></div>
+  <section class="tab" id="tab-me">
+    <div class="seg" id="seg"><button class="on" data-s="diary">Дневник</button><button data-s="count">Счётчик</button><button data-s="fav">Избранное</button></div>
+    <div id="me"></div>
   </section>
 </main>
 
 <nav class="tabs">
-  <button class="on" data-tab="catalog"><span>🔍</span>Каталог</button>
-  <button data-tab="bar"><span>🍾</span>Мой бар</button>
-  <button data-tab="cocktails"><span>🍸</span>Коктейли</button>
-  <button data-tab="diary"><span>⭐</span>Дневник</button>
-  <button data-tab="count"><span>📊</span>Счётчик</button>
+  <button class="on" data-tab="home"><svg class="i"><use href="#i-igor"/></svg>Игорь</button>
+  <button data-tab="catalog"><svg class="i"><use href="#i-search"/></svg>Каталог</button>
+  <button data-tab="bar"><svg class="i"><use href="#i-bottle"/></svg>Мой бар</button>
+  <button data-tab="cocktails"><svg class="i"><use href="#i-glass"/></svg>Коктейли</button>
+  <button data-tab="me"><svg class="i"><use href="#i-me"/></svg>Моё</button>
 </nav>
 
-<!-- Нижняя шторка для карточек -->
 <div class="sheet-bg" id="sheet-bg"></div>
 <div class="sheet" id="sheet" role="dialog" aria-modal="true">
-  <div class="grip"></div>
+  <div class="grip" id="grip"></div>
+  <button class="x" onclick="back()" aria-label="Закрыть"><svg class="i"><use href="#i-x"/></svg></button>
   <div id="sheet-body"></div>
 </div>
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status"></div>
 
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-igor" viewBox="0 0 24 24"><path d="M12 13c1.5-2 4-2.2 5.2-.7 1 1.2 2.3 1.5 3.8.7-.6 3-4.6 4.6-9 2-4.4 2.6-8.4 1-9-2 1.5.8 2.8.5 3.8-.7C8 10.8 10.5 11 12 13z"/><path d="M6 8a6 6 0 0 1 12 0"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 5 5"/></symbol>
+  <symbol id="i-bottle" viewBox="0 0 24 24"><path d="M10 2h4v5c0 1.5 3 2.5 3 5.500V21a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1v-8.500C7 9.5 10 8.5 10 7zM7 14h10M7 18h10"/></symbol>
+  <symbol id="i-glass" viewBox="0 0 24 24"><path d="M3 4h18l-9 9zM12 13v8M7 21h10M7 8h10"/></symbol>
+  <symbol id="i-me" viewBox="0 0 24 24"><path d="M5 3h12a2 2 0 0 1 2 2v16H7a2 2 0 0 1-2-2zM5 19a2 2 0 0 1 2-2h12M9 8h6M9 12h4"/></symbol>
+  <symbol id="i-cart" viewBox="0 0 24 24"><path d="M6 8h12l1 13H5zM9 8V6a3 3 0 0 1 6 0v2"/></symbol>
+  <symbol id="i-scan" viewBox="0 0 24 24"><path d="M3 8V4h4M17 4h4v4M21 16v4h-4M7 20H3v-4M7 8v8M10.5 8v8M13.5 8v8M17 8v8"/></symbol>
+  <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></symbol>
+  <symbol id="i-dice" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8.5 8.500h.01M15.5 8.500h.01M12 12h.01M8.5 15.500h.01M15.5 15.500h.01"/></symbol>
+  <symbol id="i-party" viewBox="0 0 24 24"><path d="M9 4v7a3.5 3.5 0 0 1-7 0V4zM5.5 14.500V21M3 21h5M22 4v7a3.5 3.5 0 0 1-7 0V4zM18.5 14.500V21M16 21h5M11 8l2-2"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20s-8-5-8-11a4.5 4.5 0 0 1 8-2.800A4.5 4.5 0 0 1 20 9c0 6-8 11-8 11z"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V3M8 7l4-4 4 4M5 12v8h14v-8"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+</svg>
 <script src="app.js"></script>
 </body>
 </html>

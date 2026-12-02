@@ -10,47 +10,17 @@ import asyncio
 import hashlib
 import json
 import re
+import statistics
 import string
 import sys
 import time
 
 import httpx
 
-from . import config, db
+from . import classify, config, db, recipes_ru
 
 SITE_DATA = config.ROOT / "site" / "data"
 COCKTAILS_CACHE = config.ROOT / "data" / "cocktails_raw.json"
-
-# ---------- тип напитка по названию и категории магазина (правила, не ИИ) ----------
-TYPE_RULES = [
-    ("игристое", r"champagne|шампан|şampan|prosecco|cava\b|cremant|crémant|asti\b|spumante|brut|sparkling|игрист|lambrusco"),
-    ("виски", r"whisk|виски|viski|bourbon|scotch|jameson|jack daniel|johnnie walker|chivas|ballantine|jim beam|macallan|glenfiddich|glenlivet|tullamore|bushmills|monkey shoulder|grant's|dewar|famous grouse|teacher's|black label|red label"),
-    ("коньяк", r"cognac|коньяк|konyak|brandy|бренди|armagnac|calvados|hennessy|martell|remy martin|rémy|ararat|арарат|grappa|граппа|chacha|чача"),
-    ("текила", r"tequila|текила|mezcal|мескаль"),
-    ("джин", r"\bgin\b|джин|cin\b|bombay|gordon|beefeater|tanqueray|hendrick|greenall"),
-    ("ром", r"\brum\b|\brom\b|\bром\b|bacardi|captain morgan|havana|kraken|malibu"),
-    ("водка", r"vodka|водка|vodka|araq|araq|absolut|smirnoff|finlandia|beluga|stolichnaya|grey goose|xan |nemiroff|хортиця|khortytsa|zubrowka|żubrówka|russian standard|tsarskaya|husky|parliament"),
-    ("вермут", r"vermouth|вермут|martini|мартини|cinzano|campari|aperol|biter|bitter|биттер"),
-    ("ликёр", r"liqueur|ликер|ликёр|likör|liker|baileys|jägermeister|jagermeister|kahlua|amaretto|sambuca|самбука|cointreau|triple sec|limoncello|absinth|абсент|becherovka|nastoyka|настойк|tincture"),
-    ("пиво", r"beer|пиво|pivə|piva|\bale\b|lager|stout|porter|cider|сидр|efes|xirdalan|heineken|corona|stella|tuborg|carlsberg|hoegaarden|leffe|guinness|bud\b|miller|paulaner|kozel|baltika"),
-    ("вино", r"wine|вино|şərab|serab|sharab|vino|vin\b|merlot|cabernet|saperavi|саперави|chardonnay|sauvignon|pinot|riesling|malbec|shiraz|syrah|tempranillo|madrasa|matrasa|bayan|rkatsiteli|ркацители|rosé|rose\b|rosso|bianco|blanc|rouge|tinto|chianti|bordeaux|rioja|savalan|chabiant|meysari|ivanovka|porto|port\b|sherry|херес|kagor|кагор|pomegranate|nar "),
-]
-TYPE_RE = [(t, re.compile(p, re.I)) for t, p in TYPE_RULES]
-NON_ALC = re.compile(r"non.?alc|alcohol.?free|безалког|0[.,]0\s*%|0\s*%|spritz.?0|energy|cola|water|su\b|juice|сок|cigar|sigaret|tobacco|кальян|hookah|chips|snack|орех|nuts|glass|бокал|stakan|ice\b|лёд|лед\b", re.I)
-
-
-def drink_type(name: str, category: str) -> str | None:
-    text = f"{name} {category}"
-    if NON_ALC.search(text):
-        return None
-    for t, rx in TYPE_RE:  # порядок важен: «игристое» раньше «вина», «вермут» раньше «вина»
-        if rx.search(name):
-            return t
-    for t, rx in TYPE_RE:
-        if rx.search(category):
-            return t
-    return "другое"
-
 
 def wine_color(name: str) -> str | None:
     n = name.lower()
@@ -63,53 +33,114 @@ def wine_color(name: str) -> str | None:
     return None
 
 
+MIN_SHARE = 0.45  # цена ниже 45% медианы по магазинам — почти всегда ошибка магазина или другой товар
+
+
+def _clean_offers(offers: list[dict]) -> list[dict]:
+    """Убирает заведомо чужие цены внутри группы одинаковых названий."""
+    by_venue: dict[str, list[dict]] = {}
+    for o in offers:
+        by_venue.setdefault(o["venue_slug"], []).append(o)
+    out = []
+    for lst in by_venue.values():
+        ps = [o["price_azn"] for o in lst]
+        # один магазин, одно имя, цены отличаются в 1.6+ раза — на Wolt перепутаны названия, верить нельзя
+        if len(lst) > 1 and max(ps) > 1.6 * min(ps):
+            continue
+        out.append(min(lst, key=lambda o: o["price_azn"]))
+    if len(out) == 2 and max(o["price_azn"] for o in out) > 3 * min(o["price_azn"] for o in out):
+        out = [max(out, key=lambda o: o["price_azn"])]
+    if len(out) >= 3:
+        med = statistics.median(o["price_azn"] for o in out)
+        out = [o for o in out if MIN_SHARE * med <= o["price_azn"] <= med / MIN_SHARE]
+    return out
+
+
+def _history(c, products: list[dict], day: str) -> None:
+    c.execute("CREATE TABLE IF NOT EXISTS product_history (id TEXT, day TEXT, min REAL, avg REAL, PRIMARY KEY (id, day))")
+    c.executemany("INSERT OR REPLACE INTO product_history VALUES (?,?,?,?)",
+                  [(p["id"], day, p["min"], p["avg"]) for p in products])
+    hist: dict[str, list] = {}
+    for r in c.execute("SELECT id, day, min FROM product_history WHERE day >= date('now','-90 days') ORDER BY day"):
+        h = hist.setdefault(r["id"], [])
+        if not h or h[-1][1] != r["min"]:
+            h.append([r["day"], r["min"]])  # только дни, когда цена менялась
+    for p in products:
+        p["h"] = hist[p["id"]]
+
+
 def export_catalog() -> dict:
     with db.session() as c:
         venues = {r["slug"]: r["name"] for r in c.execute("SELECT slug, name FROM venues")}
         offers = db.rows(c.execute(
-            "SELECT venue_slug, name, norm_key, category, volume_ml, price_azn, original_price_azn, image_url "
+            "SELECT venue_slug, name, category, price_azn, original_price_azn, image_url "
             "FROM offers WHERE price_azn > 0"))
         last = c.execute("SELECT v FROM meta WHERE k='last_sync'").fetchone()
+    updated = json.loads(last[0])["at"] if last else int(time.time())
 
+    # у названия тип один на все магазины: решает большинство категорий
+    votes: dict[str, dict] = {}
+    for o in offers:
+        o["clean"] = classify.clean(o["name"])
+        t = classify.drink_type(o["name"], o["category"] or "")
+        v = votes.setdefault(o["clean"].lower(), {})
+        v[t] = v.get(t, 0) + 1
+    types = {}
+    for n, v in votes.items():
+        real = {t: k for t, k in v.items() if t}
+        types[n] = max(real, key=real.get) if real and sum(real.values()) >= v.get(None, 0) else None
+
+    # одинаковый набор слов и объём = один товар; тип снова выбирает большинство
     groups: dict[tuple, dict] = {}
     for o in offers:
-        g = groups.setdefault((o["norm_key"], o["volume_ml"]), {"offers": [], "names": {}, "cats": {}, "img": None})
+        t = types[o["clean"].lower()]
+        if not t or o["venue_slug"] not in venues:
+            continue
+        vol = classify.parse_volume(o["name"])
+        g = groups.setdefault((classify.key(o["name"], t), vol), {"offers": [], "t": {}})
         g["offers"].append(o)
-        g["names"][o["name"]] = g["names"].get(o["name"], 0) + 1
-        g["cats"][o["category"] or ""] = g["cats"].get(o["category"] or "", 0) + 1
-        g["img"] = g["img"] or o["image_url"]
+        g["t"][t] = g["t"].get(t, 0) + 1
 
     venue_ids = {slug: i for i, slug in enumerate(sorted(venues))}
-    products = []
-    for (key, vol), g in groups.items():
-        name = max(g["names"], key=g["names"].get)
-        cat = max(g["cats"], key=g["cats"].get)
-        t = drink_type(name, cat)
-        if t is None:
+    products, dropped = [], 0
+    for (k, vol), g in groups.items():
+        good = _clean_offers(g["offers"])
+        dropped += len(g["offers"]) - len(good)
+        if not good:
             continue
-        prices = sorted(o["price_azn"] for o in g["offers"])
-        best = sorted(g["offers"], key=lambda o: o["price_azn"])
-        seen, top = set(), []
-        for o in best:  # самые дешёвые, по одному предложению на магазин
-            if o["venue_slug"] in seen or o["venue_slug"] not in venue_ids:
-                continue
-            seen.add(o["venue_slug"])
-            top.append([venue_ids[o["venue_slug"]], o["price_azn"], o["original_price_azn"]])
-            if len(top) == 5:
-                break
-        p = {"id": hashlib.md5(f"{key}|{vol}".encode()).hexdigest()[:10], "n": name, "t": t, "v": vol, "min": prices[0], "max": prices[-1],
-             "avg": round(sum(prices) / len(prices), 2), "c": len(prices), "img": g["img"], "o": top}
+        names: dict[str, int] = {}
+        for o in good:
+            names[o["clean"]] = names.get(o["clean"], 0) + 1
+        name = max(names, key=lambda n: (names[n], len(n)))
+        t = max(g["t"], key=g["t"].get)
+        good.sort(key=lambda o: o["price_azn"])
+        prices = [o["price_azn"] for o in good]
+        p = {"id": hashlib.md5(f"{k}|{vol}".encode()).hexdigest()[:10], "n": name, "t": t, "v": vol,
+             "g": hashlib.md5(k.encode()).hexdigest()[:6],
+             "min": prices[0], "max": prices[-1], "avg": round(sum(prices) / len(prices), 2), "c": len(prices),
+             "img": next((o["image_url"] for o in good if o["image_url"]), None),
+             "o": [[venue_ids[o["venue_slug"]], o["price_azn"]] +
+                   ([o["original_price_azn"]] if (o["original_price_azn"] or 0) > o["price_azn"] else []) for o in good]}
+        abv = next((a for o in good if (a := classify.parse_abv(o["name"]))), None)
+        if abv:
+            p["a"] = abv
+        fl = next((f for o in g["offers"] if (f := classify.flag(o["name"]))), None)
+        if not fl and any(re.search(r"azerb|local (wine|vodka|beer)", o["category"] or "", re.I) for o in g["offers"]):
+            fl = "AZ"
+        if fl:
+            p["cc"] = fl
         if t == "вино":
             p["wc"] = wine_color(name)
         products.append(p)
     products.sort(key=lambda p: (-p["c"], p["n"]))
+    day = time.strftime("%Y-%m-%d", time.gmtime(updated + 4 * 3600))
+    with db.session() as c:
+        _history(c, products, day)
 
-    out = {"updated": json.loads(last[0])["at"] if last else int(time.time()),
-           "venues": [{"slug": s, "name": venues[s]} for s in sorted(venues)],
-           "products": products}
+    out = {"updated": updated, "venues": [{"slug": s, "name": venues[s]} for s in sorted(venues)], "products": products}
     SITE_DATA.mkdir(parents=True, exist_ok=True)
     (SITE_DATA / "catalog.json").write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    return {"products": len(products), "venues": len(venues),
+    return {"products": len(products), "venues": len(venues), "dropped_offers": dropped,
             "with_photo": sum(1 for p in products if p["img"])}
 
 
@@ -163,9 +194,11 @@ SPIRIT_RE = [(t, re.compile(p, re.I)) for t, p in SPIRIT_TYPES]
 
 def classify_ingredient(name: str) -> dict:
     key = name.strip().lower()
+    if re.search(r"ginger (ale|beer)|root beer|butterbeer|cream soda", key):
+        return {"kind": "buy"}
     for t, rx in SPIRIT_RE:
         if rx.search(key):
-            generic = t not in ("ликёр",) or key in ("triple sec", "coffee liqueur", "orange liqueur")
+            generic = t != "ликёр" and not FLAVORED.search(key)
             return {"kind": "alc", "type": t, "generic": generic}
     if BASIC.match(key):
         return {"kind": "basic"}
@@ -188,6 +221,11 @@ async def fetch_cocktails_raw() -> list[dict]:
     return raw
 
 
+GLASS = {k.lower(): v for k, v in recipes_ru.GLASS.items()}
+# вкусовые варианты не заменяются «любой бутылкой этого типа»
+FLAVORED = re.compile(r"malibu|apricot|cherry|peach|blackberry|coffee brandy|sloe|vanilla|citron|limon|peppar|kurant|cranberry|raspberry|lime vodka|apple")
+
+
 def export_cocktails() -> dict:
     raw = asyncio.run(fetch_cocktails_raw())
     out = []
@@ -198,11 +236,12 @@ def export_cocktails() -> dict:
             if not name:
                 continue
             info = classify_ingredient(name)
-            ings.append({"en": name, "ru": ING_RU.get(name.lower()), "m": (d.get(f"strMeasure{i}") or "").strip(), **info})
+            ings.append({"en": name, "ru": ING_RU.get(name.lower()) or recipes_ru.ING.get(name.lower()), "m": (d.get(f"strMeasure{i}") or "").strip(), **info})
         out.append({
             "id": d["idDrink"], "n": d["strDrink"], "img": d.get("strDrinkThumb"),
-            "cat": d.get("strCategory"), "alc": d.get("strAlcoholic"), "glass": d.get("strGlass"),
-            "how": d.get("strInstructions") or "", "how_de": d.get("strInstructionsDE") or "",
+            "cat": recipes_ru.CAT.get(d.get("strCategory"), d.get("strCategory")), "alc": d.get("strAlcoholic"),
+            "glass": GLASS.get((d.get("strGlass") or "").lower(), d.get("strGlass")), "how": d.get("strInstructions") or "",
+            "ru": recipes_ru.HOW.get(d["idDrink"]), "v": d.get("strVideo"),
             "ing": ings,
         })
     out.sort(key=lambda x: x["n"].lower())

@@ -1,46 +1,41 @@
-// Офлайн-режим: оболочка приложения в кеше, данные — «сначала сеть, без сети — кеш», фото — кеш по мере просмотра.
-const SHELL = "shell-v1";
-const DATA = "data-v1";
-const IMGS = "imgs-v1";
-const SHELL_FILES = ["./", "index.html", "style.css", "app.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png"];
+// Офлайн: оболочка и данные — сеть (до 4 с), иначе кеш; фото и шрифты — кеш по мере просмотра.
+const SHELL = "shell-v2", DATA = "data-v2", IMGS = "imgs-v2", FONTS = "fonts-v1";
+const FILES = ["./", "index.html", "style.css", "app.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png"];
+const DATA_FILES = ["data/catalog.json", "data/cocktails.json"];
 
-self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(SHELL).then((c) => c.addAll(SHELL_FILES)).then(() => self.skipWaiting()));
-});
+self.addEventListener("install", (e) => e.waitUntil(Promise.all([
+  caches.open(SHELL).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: "reload" })))),
+  caches.open(DATA).then((c) => c.addAll(DATA_FILES)),
+]).then(() => self.skipWaiting())));
 self.addEventListener("activate", (e) => {
-  const keep = [SHELL, DATA, IMGS];
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => !keep.includes(k)).map((k) => caches.delete(k))))
-    .then(() => self.clients.claim()));
+  const keep = [SHELL, DATA, IMGS, FONTS];
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => /^(shell|data|imgs|fonts)-v/.test(k) && !keep.includes(k)).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 
-async function networkFirst(req, cacheName) {
-  const cache = await caches.open(cacheName);
-  try {
-    const res = await fetch(req);
-    if (res.ok) cache.put(req, res.clone());
-    return res;
-  } catch (e) {
-    return (await cache.match(req)) || Response.error();
-  }
+async function fresh(e, name) {
+  const cache = await caches.open(name);
+  const net = fetch(e.request, { cache: "no-cache" }).then(async (res) => { if (res.ok) await cache.put(e.request, res.clone()); return res; });
+  e.waitUntil(net.catch(() => {}));
+  const hit = await cache.match(e.request, { ignoreSearch: true });
+  if (!hit) return net;
+  const slow = new Promise((r) => setTimeout(() => r(hit), 4000));
+  return Promise.race([net.then((r) => (r.ok ? r : hit)).catch(() => hit), slow]);
 }
-async function cacheFirst(req) {
-  const cache = await caches.open(IMGS);
+async function kept(req, name, max) {
+  const cache = await caches.open(name);
   const hit = await cache.match(req);
   if (hit) return hit;
   const res = await fetch(req);
   if (res.ok || res.type === "opaque") {
-    cache.put(req, res.clone());
-    cache.keys().then((ks) => { if (ks.length > 600) ks.slice(0, 100).forEach((k) => cache.delete(k)); });
+    // чужие фото браузер засчитывает в квоту с большим запасом, поэтому держим немного
+    cache.put(req, res.clone()).then(() => cache.keys()).then((ks) => { if (ks.length > max) return Promise.all(ks.slice(0, 20).map((k) => cache.delete(k))); }).catch(() => {});
   }
   return res;
 }
-
 self.addEventListener("fetch", (e) => {
-  const url = new URL(e.request.url);
   if (e.request.method !== "GET") return;
-  if (url.origin === location.origin) {
-    e.respondWith(url.pathname.includes("/data/") ? networkFirst(e.request, DATA) : networkFirst(e.request, SHELL));
-  } else if (/imageproxy\.wolt\.com|thecocktaildb\.com\/images/.test(url.href)) {
-    e.respondWith(cacheFirst(e.request));
-  }
+  const url = new URL(e.request.url);
+  if (url.origin === location.origin) e.respondWith(fresh(e, url.pathname.includes("/data/") ? DATA : SHELL));
+  else if (/wolt\.com$/.test(url.hostname) || url.pathname.startsWith("/images/media/")) e.respondWith(kept(e.request, IMGS, 150));
+  else if (/^fonts\.(googleapis|gstatic)\.com$/.test(url.hostname)) e.respondWith(kept(e.request, FONTS, 60));
 });
