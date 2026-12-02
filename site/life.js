@@ -255,16 +255,15 @@ function man(extra = "") { // костюм и настроение поверх 
   return MAN.replace('class="man"', `class="man ${mood()}"`).replace("</svg>", (w ? WEAR[w] : "") + extra + "</svg>");
 }
 let pokes = 0, pokeT = 0;
-const POKE = ["Щекотно.", "Я вообще-то бармен, а не кнопка.", "Ещё раз, и налью тебе кефир.", "Всё, ушёл протирать бокалы."];
 function poke() {
   pokes = Date.now() - pokeT < 1200 ? pokes + 1 : 0; pokeT = Date.now();
-  if (pokes >= 4) { $("bubble").textContent = POKE[Math.min(POKE.length - 1, pokes - 4)]; sound("grump"); const m = $("igor"); m.classList.remove("shakeit"); void m.offsetWidth; m.classList.add("shakeit"); return; }
+  if (pokes >= 4) { askNow = null; sayIt(TALK.poke[Math.min(TALK.poke.length - 1, pokes - 4)]); sound("grump"); const m = $("igor"); m.classList.remove("shakeit"); void m.offsetWidth; m.classList.add("shakeit"); return; }
   sound(mood() === "grump" ? "grump" : "ice"); speak();
 }
 function cheer(line) {
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   document.querySelector(".cheer")?.remove(); const d = document.createElement("div"); d.className = "cheer";
-  const g = mood() === "grump"; d.innerHTML = `${man(GLASS_SVG)}<span>${esc(line || (g ? "Может, хватит на сегодня?" : ["Будем!", "Sağlığına!", "За тебя!", "Nuş olsun!"][Math.floor(Math.random() * 4)]))}</span>`;
+  const g = mood() === "grump"; d.innerHTML = `${man(GLASS_SVG)}<span>${esc(line || (g ? "Может, хватит на сегодня?" : cheerLine()))}</span>`;
   document.body.append(d); setTimeout(() => sound(g ? "grump" : "clink"), 450); setTimeout(() => d.remove(), 2100);
 }
 function toggleMute() { S.mute = !S.mute; save(); if (!S.mute) sound("ice"); renderMe(); }

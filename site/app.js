@@ -24,7 +24,7 @@ const NEXT = { full: "half", half: "low", low: "empty", empty: "full" };
 
 // ---------- хранилище ----------
 const KEY = "barbaku.v1";
-const BLANK = { bar: [], tastings: [], drinks: [], limit: null, fav: [], cfav: [], list: [], seen: {}, own: [], col: [], q: null, mute: false };
+const BLANK = { bar: [], tastings: [], drinks: [], limit: null, fav: [], cfav: [], list: [], seen: {}, own: [], col: [], q: null, mute: false, ig: null, bk: 0, bkl: 0 };
 let S = { ...BLANK };
 try { S = { ...BLANK, ...JSON.parse(localStorage.getItem(KEY) || "{}") }; } catch (e) { /* начнём с нуля */ }
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast("Не удалось сохранить"); } badge(); }
@@ -46,6 +46,11 @@ const ready = Promise.all([getJson("data/catalog.json"), getJson("data/cocktails
 
 // товар в баре, дневнике или списке мог сменить код — находим его по фото или названию
 function relink() {
+  const was = new Map(); for (const p of CAT.products) for (const x of p.x || []) if (!BY.has(x)) was.set(x, p.id); // склеенные карточки
+  const now = (id) => was.get(id) || id;
+  for (const b of [...S.bar, ...S.tastings]) if (b.pid) b.pid = now(b.pid);
+  S.fav = [...new Set(S.fav.map(now))];
+  { const m = new Map(); for (const x of S.list) { const pid = now(x.pid), y = m.get(pid); if (y) y.n += x.n; else m.set(pid, { ...x, pid }); } S.list = [...m.values()]; }
   const byImg = new Map(), byName = new Map(), pack = (n, v) => norm(n) + "|" + (v || "");
   for (const p of CAT.products) { if (p.img) byImg.set(p.img, p); byName.set(pack(p.n, p.v), p); }
   for (const b of [...S.bar, ...S.tastings]) {
@@ -201,38 +206,17 @@ const MAN = `<svg class="man" viewBox="0 0 200 220" aria-hidden="true">
   <path d="M86 133q14 9 28 0" stroke="#8d3f2b" stroke-width="4" stroke-linecap="round" fill="none"/>
   <path class="stache" d="M100 118c9-9 22-8 30 0 7 7 16 5 20-5 3 17-9 26-24 23-11-2-18-7-26-10-8 3-15 8-26 10-15 3-27-6-24-23 4 10 13 12 20 5 8-8 21-9 30 0z" fill="#3a1f12"/>
 </svg>`;
-let lineNo = 0;
-function igorLines() {
-  const h = new Date().getHours(), wd = new Date().getDay(), L = [];
-  const hi = h < 5 ? "Не спится?" : h < 12 ? "Доброе утро." : h < 18 ? "Добрый день." : "Добрый вечер.";
-  const bar = S.bar.filter((b) => b.level !== "empty"), can = bar.length ? COCK.filter(canMake).length : 0;
-  const real = CAT.products.filter((p) => deal(p)?.real), drops = CAT.products.filter((p) => drop(p) >= 3);
-  const day = sumUnits(864e5);
-  if (day >= 5) L.push(`За сутки уже ${fmt(day)} порции. Налей-ка воды, бар никуда не денется.`);
-  L.push(bar.length ? `${hi} В твоём баре ${bar.length} ${plural(bar.length, "бутылка", "бутылки", "бутылок")}, выйдет ${can} ${plural(can, "коктейль", "коктейля", "коктейлей")}.`
-    : `${hi} Я Игорь. Добавь бутылки в «Мой бар», и я скажу, что из них смешать.`);
-  if (drops.length) L.push(`${drops.length} ${plural(drops.length, "товар подешевел", "товара подешевели", "товаров подешевели")} за последние дни. Показал ниже.`);
-  if (real.length) L.push(`Нашёл ${real.length} ${plural(real.length, "настоящую скидку", "настоящие скидки", "настоящих скидок")}. Остальные просто нарисовали красный ценник.`);
-  if (wd === 5 || wd === 6) L.push("Намечается компания? Посчитаю бутылки, чтобы хватило и не осталось лишнего.");
-  const favDown = S.fav.map((id) => BY.get(id)).filter((p) => p && drop(p));
-  if (favDown.length) L.unshift(`«${favDown[0].n}» из избранного подешевел: теперь ${azn(favDown[0].min)}.`);
-  const low = S.bar.filter((b) => b.level === "low");
-  if (low.length) L.push(`${low[0].n}: осталось на донышке. Добавить в список?`);
-  const wide = CAT.products.filter((p) => p.c >= 10 && p.t !== "пиво").sort((a, b) => b.max / b.min - a.max / a.min)[0];
-  if (wide) L.push(`${wide.n} стоит от ${fmt(wide.min)} до ${azn(wide.max)}. Один и тот же, просто магазин другой.`);
-  return L;
-}
 function seeded(list, salt = 0) { // «дня»: одинаковый выбор весь день
   const d = new Date(); let x = d.getFullYear() * 372 + d.getMonth() * 31 + d.getDate() + salt * 97;
   x = Math.imul(x ^ (x >>> 7), 2654435761) >>> 0;
   return list[x % list.length];
 }
-function speak() { lineNo++; const L = igorLines(), b = $("bubble"); b.textContent = L[lineNo % L.length]; const m = $("igor"); m.classList.remove("talk"); void m.offsetWidth; m.classList.add("talk"); }
 const rail = (title, list, more) => (list.length ? `<div class="hd"><h2>${title}</h2>${more || ""}</div><div class="rail">${list.map(productCard).join("")}</div>` : "");
 
 async function renderHome() {
   await ready;
   if (failed) { $("home").innerHTML = offline; return; }
+  const hello = greet();
   const ps = CAT.products;
   const real = ps.filter((p) => deal(p)?.real).sort((a, b) => b.c * (restAvg(b) - b.min) / restAvg(b) - a.c * (restAvg(a) - a.min) / restAvg(a)).slice(0, 14);
   const drops = ps.filter((p) => drop(p) >= 3).sort((a, b) => b.c - a.c).slice(0, 14);
@@ -241,7 +225,7 @@ async function renderHome() {
   const local = ps.filter((p) => p.cc === "AZ" && p.img).slice(0, 14);
   const can = S.bar.some((b) => b.level !== "empty") ? COCK.filter(canMake).sort((a, b) => classic(b) - classic(a)).slice(0, 12) : [];
   $("home").innerHTML = `
-    <button class="igor talk" id="igor" onclick="poke()">${man()}<div class="bubble" id="bubble">${esc(igorLines()[0])}</div><div class="tip">Нажми, скажу ещё что-нибудь</div></button>
+    <button class="igor talk" id="igor" onclick="poke()">${man()}<div class="bubble" id="bubble">${esc(hello)}</div><div class="tip">Нажми, поговорим</div></button><div class="chips" id="replies"></div>${backupCard()}
     <div class="tiles">
       <button class="tile" onclick="openRoulette()">${ic("dice")}Рулетка</button>
       <button class="tile" onclick="openParty()">${ic("party")}Вечеринка</button>
@@ -698,7 +682,7 @@ async function renderMe() {
   await ready;
   $("seg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.s === seg));
   $("me").innerHTML = { diary: diaryView, count: countView, fav: favView }[seg]() + `<div class="hd"><h2>Данные</h2></div><p class="muted small">Всё хранится только на этом телефоне. Сохраняй копию перед сменой телефона или очисткой Chrome.</p>
-    <div class="btns"><button class="btn ghost" onclick="exportData()">Сохранить копию</button><label class="btn ghost tap">Восстановить<input type="file" accept="application/json,.json" hidden onchange="importData(this.files[0])"></label></div><button class="btn ghost wide" onclick="toggleMute()">Звуки: ${S.mute ? "выключены" : "включены"}</button>`;
+    <div class="muted small" style="margin:6px 0 8px">${S.bk ? "Последняя копия: " + dayOf(S.bk) + "." : "Копии ещё не было."} Для переезда на новый телефон: сохрани тут, восстанови там.</div><div class="btns"><button class="btn ghost" onclick="exportData()">Сохранить копию</button><label class="btn ghost tap">Восстановить<input type="file" accept="application/json,.json" hidden onchange="importData(this.files[0])"></label></div><button class="btn ghost wide" onclick="toggleMute()">Звуки: ${S.mute ? "выключены" : "включены"}</button>`;
   if ($("s-limit")) $("s-limit").onchange = () => { const v = parseFloat($("s-limit").value); S.limit = v > 0 ? v : null; save(); renderMe(); };
 }
 function favView() {
@@ -753,18 +737,28 @@ function countView() {
 }
 
 // ---------- копия ----------
-function exportData() {
-  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(S, null, 1)], { type: "application/json" }));
-  a.download = `igor-${new Date().toISOString().slice(0, 10)}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+function exportData() { // файл со всем, что есть в приложении, включая свои коктейли с фото
+  const name = `igor-${new Date().toISOString().slice(0, 10)}.json`, a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(S)], { type: "application/json" }));
+  a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  S.bk = Date.now(); save(); toast("Копия в загрузках: " + name); $("bk-card")?.remove(); if (tab === "me") renderMe();
 }
+const backupDue = () => S.bar.length + S.tastings.length + S.own.length + S.col.length >= 3 && Date.now() - Math.max(S.bk || 0, S.bkl || 0) > 7 * 864e5;
+function backupLater() { S.bkl = Date.now(); save(); $("bk-card")?.remove(); }
+const backupCard = () => (backupDue() ? `<div class="card" id="bk-card" style="margin-top:14px"><b>${S.bk ? "Копии больше недели" : "Копии ещё нет"}</b><div class="muted small" style="margin:4px 0 12px">Бар и дневник живут только в этом телефоне. Сохрани файл, чтобы не потерять.</div><div class="btns"><button class="btn" onclick="exportData()">Сохранить копию</button><button class="btn ghost" onclick="backupLater()">Через неделю</button></div></div>` : "");
+const dayOf = (t) => new Date(t).toLocaleDateString("ru-RU", { day: "numeric", month: "long" });
+navigator.storage?.persist?.().catch(() => {}); // просим Chrome не чистить данные сам
 async function importData(file) {
   if (!file) return;
   let d; try { d = JSON.parse(await file.text()); } catch (e) { d = null; }
   const arr = ["bar", "tastings", "drinks", "fav", "cfav", "list", "own", "col"], safe = (x) => /^[\w-]{1,40}$/.test(x);
   if (!d || !Array.isArray(d.bar)) return toast("Это не файл копии");
   for (const k of arr) d[k] = (Array.isArray(d[k]) ? d[k] : []).filter((x) => (typeof x === "string" ? safe(x) : x && (k === "list" ? safe(x.pid) && x.n > 0 : k === "own" ? isOwn(x) : safe(x.id) && (x.pid == null || safe(x.pid)))));
-  if (!confirm("Заменить текущие данные данными из файла?")) return;
-  S = { ...BLANK, ...Object.fromEntries(arr.map((k) => [k, d[k]])), limit: +d.limit || null, mute: !!d.mute, q: null }; mergeOwn(); listenOrders(); relink(); toast("Восстановил"); showTab("bar");
+  const cnt = [[d.bar, "бутылок"], [d.tastings, "записей в дневнике"], [d.own, "своих коктейлей"], [d.fav, "в избранном"]].filter(([x]) => x.length).map(([x, w]) => `${w}: ${x.length}`).join("\n");
+  if (!confirm(`Заменить всё, что сейчас в приложении, данными из файла?\n\n${cnt || "Файл пустой"}`)) return;
+  const before = JSON.stringify(S), put = (x) => { S = x; mergeOwn(); listenOrders(); relink(); showTab("bar"); };
+  S = { ...BLANK, ...Object.fromEntries(arr.map((k) => [k, d[k]])), limit: +d.limit || null, mute: !!d.mute, q: null, bk: Date.now() };
+  put(S); toast("Восстановил", () => put({ ...BLANK, ...JSON.parse(before) }));
 }
 
 // ---------- запуск ----------

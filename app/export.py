@@ -17,7 +17,7 @@ import time
 
 import httpx
 
-from . import classify, config, db, recipes_ru, recipes_ru_more
+from . import classify, config, db, merge, recipes_ru, recipes_ru_more
 
 SITE_DATA = config.ROOT / "site" / "data"
 COCKTAILS_CACHE = config.ROOT / "data" / "cocktails_raw.json"
@@ -120,7 +120,8 @@ def export_catalog() -> dict:
 
     venue_ids = {slug: i for i, slug in enumerate(sorted(venues))}
     products, dropped = [], 0
-    for (k, vol), g in groups.items():
+    for g in merge.merge(groups):
+        k, vol = g["key"], g["vol"]
         good = _clean_offers(g["offers"])
         dropped += len(g["offers"]) - len(good)
         if not good:
@@ -128,16 +129,20 @@ def export_catalog() -> dict:
         names: dict[str, int] = {}
         for o in good:
             names[o["clean"]] = names.get(o["clean"], 0) + 1
-        name = max(names, key=lambda n: (names[n], len(n)))
+        name = merge.best_name(names)
         t = max(g["t"], key=g["t"].get)
         good.sort(key=lambda o: o["price_azn"])
         prices = [o["price_azn"] for o in good]
         p = {"id": hashlib.md5(f"{k}|{vol}".encode()).hexdigest()[:10], "n": name, "t": t, "v": vol,
-             "g": hashlib.md5(k.encode()).hexdigest()[:6],
+             "g": hashlib.md5(g["line"].encode()).hexdigest()[:6],
              "min": prices[0], "max": prices[-1], "avg": round(sum(prices) / len(prices), 2), "c": len(prices),
              "img": next((o["image_url"] for o in good if o["image_url"]), None),
              "o": [[venue_ids[o["venue_slug"]], o["price_azn"]] +
                    ([o["original_price_azn"]] if (o["original_price_azn"] or 0) > o["price_azn"] else []) for o in good]}
+        # прежние номера склеенных карточек: по ним приложение узнаёт бутылки из бара и избранного
+        old = [i for kv in g["old"] if (i := hashlib.md5(f"{kv[0]}|{kv[1]}".encode()).hexdigest()[:10]) != p["id"]]
+        if old:
+            p["x"] = old
         abv = next((a for o in good if (a := classify.parse_abv(o["name"]))), None)
         if abv:
             p["a"] = abv
