@@ -76,7 +76,7 @@ const norm = (s) => String(s).toLowerCase().replace(/ё/g, "е").replace(/ı/g, 
   .replace(/['’`´]/g, "").replace(/[.,!()\-/&]/g, " ").replace(/\s+/g, " ").trim();
 
 function queryMatcher(q) {
-  const words = norm(q.replace(/(d)s+(l|ml|л|мл)b/gi, "$1$2")).split(" ").filter(Boolean).map((w) => ({ w, alt: [w, ALIAS[w], /[а-я]/.test(w) && w.length > 2 ? translit(w) : null].filter(Boolean) }));
+  const words = norm(q.replace(/(\d)\s+(l|ml|л|мл)(?![a-zа-яё])/gi, "$1$2")).split(" ").filter(Boolean).map((w) => ({ w, alt: [w, ALIAS[w], /[а-я]/.test(w) && w.length > 2 ? translit(w) : null].filter(Boolean) }));
   return (p) => {
     const hay = p._h || (p._h = " " + norm(`${p.n} ${p.t} ${p.wc || ""} ${p.cc === "AZ" ? "азербайджан azerbaijan" : ""} ${p.v ? `${p.v}ml ${p.v}мл ${p.v / 1000}l ${p.v / 1000}л` : ""}`));
     return words.every(({ w, alt }) => alt.some((a) => (a.length < 4 ? hay.includes(" " + a) : hay.includes(a))) || (w.length > 3 && p.t.startsWith(w.slice(0, -1)) && Math.abs(p.t.length - w.length) < 2));
@@ -127,6 +127,7 @@ function openSheet(view) { // view() возвращает html или [html, п�
   paint();
 }
 function paint() {
+  $("sheet").classList.remove("full");
   if (onLeave) { onLeave(); onLeave = null; }
   const cur = stack[stack.length - 1], on = !!cur;
   $("sheet").classList.toggle("on", on); $("sheet-bg").classList.toggle("on", on); document.body.classList.toggle("lock", on);
@@ -164,14 +165,19 @@ function drop(p) { // подешевел по сравнению с прошло
   const [day, now] = h[h.length - 1], was = h[h.length - 2][1];
   return now < was * 0.97 && Date.now() - new Date(day) < 14 * 864e5 ? Math.round((1 - now / was) * 100) : 0;
 }
+// фильтр «рядом» и «открыто сейчас»: подходящие магазины и цена в лучшем из них
+let okShops = null;
+const offer = (p) => (okShops ? p.o.find((o) => okShops.has(o[0])) : p.o[0]);
+const price = (p) => (offer(p) || p.o[0])[1];
 function productCard(p) {
+  const f = tab === "catalog" && okShops ? offer(p) : null;
   const d = deal(p), dr = drop(p);
   const b = dr >= 3 ? `<span class="badge">подешевел ${dr}%</span>` : d ? `<span class="badge ${d.real === false ? "grey" : ""}">−${d.pct}%</span>` : "";
   return `<button class="pcard" onclick="openProduct('${p.id}')">
     <div class="ph">${pic(p.img, 300)}${b}${S.fav.includes(p.id) ? `<span class="hrt">${ic("heart")}</span>` : ""}</div>
     <div class="info"><div class="nm">${esc(p.n)}</div>
-      <div class="sub">${[vol(p.v), `${p.c} ${plural(p.c, "магазин", "магазина", "магазинов")}`].filter(Boolean).join(" · ")}</div>
-      <div class="pr">${p.max > p.min ? "от " : ""}${azn(p.min)}</div></div></button>`;
+      <div class="sub">${[vol(p.v), f ? esc(shopLine(f[0], true)) : `${p.c} ${plural(p.c, "магазин", "магазина", "магазинов")}`].filter(Boolean).join(" · ")}</div>
+      <div class="pr">${f ? azn(f[1]) : (p.max > p.min ? "от " : "") + azn(p.min)}</div></div></button>`;
 }
 function row(p, right = "", click = `openProduct('${p.id}')`, sub) {
   return `<div class="item"><div class="thumb tap" onclick="${click}">${pic(p.img, 120)}</div><div class="grow tap" onclick="${click}"><div class="nm">${esc(p.n)}</div>
@@ -231,15 +237,17 @@ async function renderHome() {
   const real = ps.filter((p) => deal(p)?.real).sort((a, b) => b.c * (restAvg(b) - b.min) / restAvg(b) - a.c * (restAvg(a) - a.min) / restAvg(a)).slice(0, 14);
   const drops = ps.filter((p) => drop(p) >= 3).sort((a, b) => b.c - a.c).slice(0, 14);
   const favs = S.fav.map((id) => BY.get(id)).filter(Boolean);
-  const day = seeded(COCK.filter((c) => c.ru));
+  const day = seeded(COCK.filter(classic));
   const local = ps.filter((p) => p.cc === "AZ" && p.img).slice(0, 14);
-  const can = S.bar.some((b) => b.level !== "empty") ? COCK.filter(canMake).sort((a, b) => !!b.ru - !!a.ru).slice(0, 12) : [];
+  const can = S.bar.some((b) => b.level !== "empty") ? COCK.filter(canMake).sort((a, b) => classic(b) - classic(a)).slice(0, 12) : [];
   $("home").innerHTML = `
     <button class="igor talk" id="igor" onclick="speak()">${MAN}<div class="bubble" id="bubble">${esc(igorLines()[0])}</div><div class="tip">Нажми, скажу ещё что-нибудь</div></button>
     <div class="tiles">
       <button class="tile" onclick="openRoulette()">${ic("dice")}Рулетка</button>
       <button class="tile" onclick="openParty()">${ic("party")}Вечеринка</button>
       <button class="tile" onclick="openScan()">${ic("scan")}Сканер</button>
+      <button class="tile" onclick="openBudget()">${ic("wallet")}Бюджет</button>
+      <button class="tile" onclick="openGuests()">${ic("qr")}Гостям</button>
       <button class="tile" onclick="openList()">${ic("cart")}Список</button>
     </div>
     ${rail("Подешевело", drops)}
@@ -254,7 +262,7 @@ async function renderHome() {
 const when = () => new Date(CAT.updated * 1000).toLocaleString("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
 
 // ---------- КАТАЛОГ ----------
-const F0 = { type: "", sort: "pop", min: "", max: "", wc: "", size: "", az: false };
+const F0 = { type: "", sort: "pop", min: "", max: "", wc: "", size: "", az: false, near: false, open: false };
 let F = { ...F0 }, page = 1, shown = [];
 const PAGE = 24;
 const SORTS = { pop: "Популярные", cheap: "Дешевле", exp: "Дороже", liter: "Дешевле за литр", deal: "Скидки", drop: "Подешевели", gap: "Большая разница цен" };
@@ -266,16 +274,18 @@ $("scan-btn").onclick = () => openScan(); $("filter-btn").onclick = openFilters;
 new IntersectionObserver((es) => { if (es[0].isIntersecting && tab === "catalog" && shown.length > page * PAGE) { page++; $("grid").insertAdjacentHTML("beforeend", shown.slice((page - 1) * PAGE, page * PAGE).map(productCard).join("")); } }, { rootMargin: "700px" }).observe($("sentinel"));
 
 function applyFilters(list) {
+  okShops = F.near || F.open ? new Set(CAT.venues.map((_, i) => i).filter((i) => (!F.near || (km(i) ?? 99) <= NEAR) && (!F.open || openNow(i)?.on))) : null;
+  if (okShops) list = list.filter(offer);
   if (F.type) list = list.filter((p) => p.t === F.type);
   if (F.wc) list = list.filter((p) => p.wc === F.wc);
   if (F.az) list = list.filter((p) => p.cc === "AZ");
-  if (F.min !== "") list = list.filter((p) => p.min >= +F.min);
-  if (F.max !== "") list = list.filter((p) => p.min <= +F.max);
+  if (F.min !== "") list = list.filter((p) => price(p) >= +F.min);
+  if (F.max !== "") list = list.filter((p) => price(p) <= +F.max);
   if (F.size) list = list.filter((p) => p.v && p.v >= SIZES[F.size][1] && p.v <= SIZES[F.size][2]);
   const by = (f) => [...list].sort((a, b) => f(a) - f(b));
-  if (F.sort === "cheap") return by((p) => p.min);
-  if (F.sort === "exp") return by((p) => -p.min);
-  if (F.sort === "liter") { list = list.filter((p) => p.v); return by((p) => p.min / p.v); }
+  if (F.sort === "cheap") return by(price);
+  if (F.sort === "exp") return by((p) => -price(p));
+  if (F.sort === "liter") { list = list.filter((p) => p.v); return by((p) => price(p) / p.v); }
   if (F.sort === "deal") { list = list.filter(deal); return by((p) => { const d = deal(p); return (d.real ? 0 : d.real === null ? 1e3 : 2e3) - d.pct; }); }
   if (F.sort === "drop") { list = list.filter((p) => drop(p) >= 3); return by((p) => -drop(p)); }
   if (F.sort === "gap") { list = list.filter((p) => p.c >= 3); return by((p) => -(p.max - p.min)); }
@@ -286,6 +296,7 @@ async function renderCatalog() {
   const act = [];
   if (F.sort !== "pop") act.push(["sort", SORTS[F.sort]]);
   if (F.wc) act.push(["wc", cap(F.wc)]); if (F.size) act.push(["size", SIZES[F.size][0]]); if (F.az) act.push(["az", "Местное"]);
+  if (F.near) act.push(["near", `До ${NEAR} км`]); if (F.open) act.push(["open", "Открыто"]);
   if (F.min !== "" || F.max !== "") act.push(["price", `${F.min || 0}–${F.max || "∞"} ₼`]);
   $("active").innerHTML = act.map(([k, n]) => `<button class="chip on" data-k="${k}">${esc(n)} ×</button>`).join("");
   if (!CAT.products.length && !failed) $("grid").innerHTML = skeleton(6);
@@ -309,6 +320,7 @@ function openFilters() {
       <h3>Цена, ₼</h3><div class="two"><input type="number" inputmode="decimal" placeholder="от" value="${esc(F.min)}" onchange="F.min=this.value"><input type="number" inputmode="decimal" placeholder="до" value="${esc(F.max)}" onchange="F.max=this.value"></div>
       <h3>Объём</h3>${ch("size", [["", "Любой"], ...Object.entries(SIZES).map(([k, v]) => [k, v[0]])])}
       ${!F.type || F.type === "вино" ? `<h3>Вино</h3>${ch("wc", [["", "Любое"], ["красное", "Красное"], ["белое", "Белое"], ["розовое", "Розовое"]])}` : ""}
+      <h3>Магазины</h3><div class="chips wrap"><button class="chip ${F.near ? "on" : ""}" onclick="askNear()">Рядом, до ${NEAR} км</button><button class="chip ${F.open ? "on" : ""}" onclick="F.open=!F.open;repaint()">Открыто сейчас</button></div>
       <h3>Откуда</h3><div class="chips wrap"><button class="chip ${F.az ? "on" : ""}" onclick="F.az=!F.az;repaint()">Азербайджан</button></div>
       <div class="btns"><button class="btn ghost" onclick="F={...F0};repaint()">Сбросить</button><button class="btn" onclick="closeAll()">Показать</button></div>`;
   });
@@ -321,12 +333,13 @@ function openProduct(id) {
   openSheet(() => productView(BY.get(id)));
 }
 function productView(p) {
-  const shop = ([vi, price, orig]) => { const v = CAT.venues[vi]; return `<a class="shop" href="https://wolt.com/az/aze/baku/venue/${encodeURIComponent(v.slug)}" target="_blank" rel="noopener"><span>${esc(v.name)}</span><span><b>${azn(price)}</b>${orig ? `<s>${azn(orig)}</s>` : ""}</span></a>`; };
+  const shop = (o) => shopRow(...o);
   const inBar = S.bar.some((b) => b.pid === p.id && b.level !== "empty"), fav = S.fav.includes(p.id), inList = S.list.some((x) => x.pid === p.id);
   const d = deal(p), span = p.max - p.min || 1, q = encodeURIComponent(p.n);
   const sizes = p.g ? CAT.products.filter((x) => x.g === p.g && x.id !== p.id && x.v).sort((a, b) => a.v - b.v) : [];
   const deals = d ? (d.real === false ? `<p class="small muted">Скидка ${d.pct}% есть, но в среднем у других магазинов ${azn(restAvg(p))}. Особой выгоды нет.</p>`
     : d.real ? `<p class="small good">Скидка настоящая: у остальных в среднем ${azn(restAvg(p))}.</p>` : `<p class="small muted">Скидка ${d.pct}%. Сравнить не с чем: мало магазинов.</p>`) : "";
+  const shops = sortShops(p.o);
   const html = `<div class="hero">${pic(p.img, 800)}</div>
     <h2>${esc(p.n)}</h2><div class="muted">${[cap(p.t) + (p.wc ? " " + p.wc : ""), vol(p.v), p.a ? fmt(p.a) + "%" : "", p.cc === "AZ" ? "Азербайджан" : ""].filter(Boolean).join(" · ")}</div>
     <div class="price"><div><span class="muted small">${p.c > 1 ? "дешевле всего" : "цена"}</span><div class="big-n">${azn(p.min)}</div></div>
@@ -336,15 +349,16 @@ function productView(p) {
       <button class="btn ghost" onclick="toggleFav('${p.id}')">${fav ? "♥ В избранном" : "♡ В избранное"}</button><button class="btn ghost" onclick="openTasting('${p.id}')">Оценить</button></div>
     ${p.c >= 3 ? `<h3>Стоишь у полки? Проверь ценник</h3><div class="card"><div class="row"><input class="num" id="ask" type="number" inputmode="decimal" placeholder="₼" aria-label="Цена в магазине"><div class="grow verdict" id="verdict" style="margin:0"></div></div></div>` : ""}
     <h3>История цены</h3><div class="card">${spark(p)}</div>
-    <h3>Где купить</h3><div class="card" id="shops">${p.o.slice(0, 5).map(shop).join("")}${p.o.length > 5 ? `<button class="btn ghost wide" id="all-shops">Ещё ${p.o.length - 5}</button>` : ""}</div>
+    <h3>Где купить</h3>${shopChips(p.o.length > 1)}<div class="card" id="shops">${shops.slice(0, 5).map(shop).join("") || `<span class="muted">${shopSort === "open" ? "Сейчас все эти магазины закрыты." : `В пределах ${NEAR} км нет.`}</span>`}${shops.length > 5 ? `<button class="btn ghost wide" id="all-shops">Ещё ${shops.length - 5}</button>` : ""}</div>
+    <div id="snacks"></div>
     ${sizes.length ? `<h3>Другие объёмы</h3>${sizes.map((x) => row(x, "", undefined, `${vol(x.v)} · от ${azn(x.min)} · ${azn(x.min / x.v * 1000)} за литр`)).join("")}` : ""}
     <div class="card wiki" id="wiki" style="margin-top:16px"><span class="muted">Ищу в Википедии…</span></div>
     <div class="links"><a href="#" id="share">Поделиться</a><a target="_blank" rel="noopener" href="https://www.google.com/search?q=${q}">Google</a>
       ${p.t === "вино" || p.t === "игристое" ? `<a target="_blank" rel="noopener" href="https://www.vivino.com/search/wines?q=${q}">Оценки Vivino</a>` : ""}
       ${STRONG.includes(p.t) ? `<a target="_blank" rel="noopener" href="https://www.google.com/search?q=${q}+review+tasting+notes">Отзывы</a>` : ""}</div>`;
   return [html, () => {
-    loadWiki(p);
-    if ($("all-shops")) $("all-shops").onclick = () => { $("shops").innerHTML = p.o.map(shop).join(""); };
+    loadWiki(p); loadSnacks(p);
+    if ($("all-shops")) $("all-shops").onclick = () => { $("shops").innerHTML = shops.map(shop).join(""); };
     $("share").onclick = (e) => { e.preventDefault(); share(p.n, `${p.n} — от ${azn(p.min)}`, `${location.origin}${location.pathname}#p=${p.id}`); };
     if ($("ask")) $("ask").oninput = () => {
       const x = parseFloat($("ask").value.replace(",", ".")), v = $("verdict"); $("range")?.querySelector(".you")?.remove();
@@ -452,18 +466,18 @@ function planList() {
   const items = S.list.map((x) => ({ ...x, p: BY.get(x.pid) })).filter((x) => x.p);
   const total = items.reduce((a, x) => a + x.p.min * x.n, 0), V = new Map();
   for (const x of items) for (const [vi, price] of x.p.o) { const v = V.get(vi) || { sum: 0, has: 0 }; v.sum += price * x.n; v.has++; V.set(vi, v); }
-  const shops = [...V].map(([vi, v]) => ({ vi, ...v })).sort((a, b) => b.has - a.has || a.sum - b.sum);
+  const shops = [...V].map(([vi, v]) => ({ vi, ...v })).filter((x) => shopSort === "near" ? (km(x.vi) ?? 99) <= NEAR : shopSort === "open" ? openNow(x.vi)?.on : true).sort((a, b) => b.has - a.has || a.sum - b.sum);
   return { items, total, shops };
 }
 function openList() {
   openSheet(() => {
     const { items, total, shops } = planList();
     if (!S.list.length) return `<h2>Список покупок</h2><div class="empty">${ic("cart")}Пусто. Добавляй бутылки из каталога, и я найду один магазин, где весь список дешевле.</div>`;
-    const gone = S.list.length - items.length, best = shops[0];
+    const gone = S.list.length - items.length;
     return `<h2>Список покупок</h2>${items.map((x) => row(x.p, `<div class="stepper"><button onclick="setQty('${x.pid}',-1)" aria-label="Меньше">−</button><b>${x.n}</b><button onclick="setQty('${x.pid}',1)" aria-label="Больше">+</button></div>`)).join("")}
       ${gone ? `<p class="small bad">${gone} из списка сейчас нигде нет.</p>` : ""}
-      ${best ? `<h3>В одном магазине</h3>${shops.slice(0, 3).map((s) => { const v = CAT.venues[s.vi]; const miss = items.filter((x) => !x.p.o.some((o) => o[0] === s.vi)); return `<div class="card"><a class="shop" style="padding:0;border:0" href="https://wolt.com/az/aze/baku/venue/${encodeURIComponent(v.slug)}" target="_blank" rel="noopener"><span>${esc(v.name)}</span><b>${azn(s.sum)}</b></a>
-        <div class="small ${miss.length ? "muted" : "good"}" style="margin-top:4px">${miss.length ? "нет: " + esc(miss.map((x) => x.p.n).join(", ")) : "есть всё"}</div></div>`; }).join("")}` : ""}
+      <h3>В одном магазине</h3>${shopChips(true)}${shops.slice(0, 3).map((s) => { const miss = items.filter((x) => !x.p.o.some((o) => o[0] === s.vi)); return `<div class="card">${shopRow(s.vi, s.sum)}
+        <div class="small ${miss.length ? "muted" : "good"}">${miss.length ? "нет: " + esc(miss.map((x) => x.p.n).join(", ")) : "есть всё"}</div></div>`; }).join("") || `<p class="muted small">${shopSort === "near" ? `В пределах ${NEAR} км ничего из списка нет.` : "Сейчас такие магазины закрыты."}</p>`}
       <div class="card"><div class="row between"><span>Если брать каждое, где дешевле</span><b>${azn(total)}</b></div><div class="small muted">Без доставки: у каждого магазина она своя.</div></div>
       <div class="btns"><button class="btn" onclick="shareList()">Отправить</button><button class="btn ghost" onclick="clearList()">Очистить</button></div>`;
   });
@@ -519,7 +533,7 @@ async function renderBar() {
       ${b.level === "empty" && p ? `<button class="pill" onclick="toList('${p.id}')">Купить</button>` : ""}
       <button class="lvl" onclick="cycleLevel('${b.id}')" aria-label="Изменить остаток"><i style="height:${LEVELS[b.level]?.[1] ?? 88}%"></i></button><button class="del" onclick="removeBottle('${b.id}')" aria-label="Убрать">${ic("x")}</button></div>`;
   }
-  $("bar-list").innerHTML = html + `<p class="muted small center">Нажми на бутылочку, чтобы поменять остаток.</p>`;
+  $("bar-list").innerHTML = html + `<p class="muted small center">Нажми на бутылочку, чтобы поменять остаток.</p><button class="btn ghost wide" style="margin-bottom:8px" onclick="openGuests()">Меню для гостей</button>`;
   // какая бутылка откроет больше всего новых коктейлей
   const gain = new Map();
   for (const c of COCK) { if (!c.ing.some((i) => i.kind === "alc")) continue; const m = missing(c); if (m.length === 1) { const k = m[0].ru || m[0].en; const g = gain.get(k) || { i: m[0], list: [] }; g.list.push(c); gain.set(k, g); } }
@@ -582,6 +596,8 @@ const missing = (c) => c.ing.filter((i) => i.kind === "alc" && !have(i));
 const canMake = (c) => c.ing.some((i) => i.kind === "alc") && !missing(c).length;
 const findFor = (ing) => { const l = CAT.products.filter((p) => fits(p, ing)); return l.filter((p) => p.v >= 350 && p.c >= 3).slice(0, 12).sort((a, b) => a.min - b.min)[0] || l[0]; };
 
+const classic = (c) => (c.cl ?? (c.ru ? 1 : 0));
+const stepsOf = (c) => (c.ru || c.how).split(/(?<=[.!])\s+(?=[A-ZА-ЯЁ(])/).map((s) => s.trim()).filter((s) => s.length > 2);
 function cocktailCard(c, miss) {
   return `<button class="pcard" onclick="openCocktail('${c.id}')"><div class="ph dark"><img loading="lazy" src="${esc(c.img)}/small" alt="">${S.cfav.includes(c.id) ? `<span class="hrt">${ic("heart")}</span>` : ""}</div>
     <div class="info"><div class="nm"><b>${esc(c.n)}</b></div><div class="sub">${miss ? `<span class="acc">нужно: ${esc(miss.ru || miss.en)}</span>` : esc(c.ing.filter((i) => i.kind === "alc").map((i) => i.ru || i.en).join(", "))}</div></div></button>`;
@@ -599,7 +615,7 @@ async function renderCocktails() {
     if (!bar) { $("c-hint").textContent = ""; $("cgrid").innerHTML = `<div class="empty">${ic("glass")}Сначала поставь бутылки в «Мой бар».<br><button class="btn ghost" style="margin-top:14px" onclick="showTab('bar')">Открыть бар</button></div>`; $("cmore").hidden = true; return; }
     list = cMode === "can" ? list.filter(canMake) : list.filter((c) => missing(c).length === 1);
     hint = cMode === "can" ? "Алкоголь для них у тебя есть. Соки и сиропы смотри в рецепте. Бутылки одного типа считаю взаимозаменяемыми: скотч и ирландский виски, любой джин. " : "";
-  } else if (cMode === "classic") { list = list.filter((c) => c.ru); hint = "Известные рецепты, переведены на русский. "; }
+  } else if (cMode === "classic") { list = list.filter(classic); hint = "Самые известные рецепты. "; }
   else if (cMode === "fav") list = list.filter((c) => S.cfav.includes(c.id));
   $("c-hint").textContent = `${hint}${list.length} ${plural(list.length, "коктейль", "коктейля", "коктейлей")}`;
   const slice = list.slice(0, ckPage * PAGE);
@@ -632,12 +648,12 @@ function openCocktail(id) { portions = 1; openSheet(() => cocktailView(COCK.find
 function cocktailView(c) {
   const rows = c.ing.map((i) => { const ok = have(i), cls = i.kind === "basic" ? "" : ok ? "ok" : i.kind === "alc" ? "no" : "buy"; return `<div class="ing"><span class="dot ${cls}"></span><span>${esc(cap(i.ru || i.en))}</span><span class="m">${esc(measure(i.m || "", portions))}</span></div>`; }).join("");
   const buy = missing(c).map((i) => [i, findFor(i)]).filter((a) => a[1]);
-  const text = c.ru || c.how, steps = text.split(/(?<=[.!])\s+(?=[A-ZА-ЯЁ(])/).map((s) => s.trim()).filter((s) => s.length > 2);
+  const steps = stepsOf(c);
   const u = cocktailUnits(c), q = encodeURIComponent(c.n);
   return [`<div class="hero dark"><img src="${esc(c.img)}" alt=""></div><h2>${esc(c.n)}</h2><div class="muted">${esc([c.cat, c.glass, c.alc === "Non alcoholic" ? "без алкоголя" : "", u ? `≈ ${fmt(u)} ${plural(Math.round(u), "порция", "порции", "порций")} спирта` : ""].filter(Boolean).join(" · "))}</div>
     <div class="row between" style="margin-top:16px"><span>Сколько делаем</span><div class="stepper"><button onclick="portions=Math.max(1,portions-1);repaint()" aria-label="Меньше">−</button><b>${portions}</b><button onclick="portions=Math.min(20,portions+1);repaint()" aria-label="Больше">+</button></div></div>
     <div class="card" style="margin-top:12px">${rows}</div><p class="small muted">Зелёная точка: есть в баре. Красная: нет. Кружок: купить в обычном магазине. Серая: обычно есть дома. Унции переведены в мл.</p>
-    <h3>Готовим</h3><div class="card"><ol class="steps" id="steps">${steps.map((s) => `<li class="tap">${esc(s)}</li>`).join("")}</ol></div>
+    <h3>Готовим</h3><button class="btn wide" style="margin:0 0 8px" onclick="openCook('${c.id}')">Готовить по шагам</button><div class="card"><ol class="steps" id="steps">${steps.map((s) => `<li class="tap">${esc(s)}</li>`).join("")}</ol></div>
     ${c.ru ? "" : `<p class="small muted">Рецепт на английском, как в источнике.</p>`}
     ${buy.length ? `<h3>Докупить</h3>${buy.map(([i, p]) => row(p, `<button class="pill" onclick="toList('${p.id}')">В список</button>`, undefined, `${esc(i.ru || i.en)} · от ${azn(p.min)}`)).join("")}` : ""}
     <div class="btns"><button class="btn" id="made">Сделал, записать</button><button class="btn ghost" onclick="toggleCFav('${c.id}')">${S.cfav.includes(c.id) ? "♥ В избранном" : "♡ В избранное"}</button></div>
@@ -662,7 +678,7 @@ function openRoulette() {
 }
 async function spin() {
   await ready; if (spin.busy) return;
-  const pool = rMode === "can" ? COCK.filter(canMake) : rMode === "classic" ? COCK.filter((c) => c.ru) : COCK;
+  const pool = rMode === "can" ? COCK.filter(canMake) : rMode === "classic" ? COCK.filter(classic) : COCK;
   if (!pool.length) return toast("Из твоего бара пока ничего не выходит");
   spin.busy = true; $("r-name").textContent = "";
   const seq = Array.from({ length: 14 }, () => pool[Math.floor(Math.random() * pool.length)]), win = seq[13];
@@ -753,7 +769,7 @@ async function route() {
   history.replaceState(null, "", location.pathname); await ready; if (failed) return;
   const [k, v] = h.split("=");
   if (k === "p") openProduct(v); else if (k === "c" && COCK.some((c) => c.id === v)) openCocktail(v);
-  else if (k === "scan") openScan(); else if (k === "list") openList(); else if (k === "roulette") openRoulette();
+  else if (k === "g") openMenu(v); else if (k === "scan") openScan(); else if (k === "list") openList(); else if (k === "roulette") openRoulette();
 }
 window.addEventListener("hashchange", route);
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});

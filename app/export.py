@@ -17,7 +17,7 @@ import time
 
 import httpx
 
-from . import classify, config, db, recipes_ru
+from . import classify, config, db, recipes_ru, recipes_ru_more
 
 SITE_DATA = config.ROOT / "site" / "data"
 COCKTAILS_CACHE = config.ROOT / "data" / "cocktails_raw.json"
@@ -69,9 +69,22 @@ def _history(c, products: list[dict], day: str) -> None:
         p["h"] = hist[p["id"]]
 
 
+def _venue(v: dict) -> dict:
+    out = {"slug": v["slug"], "name": v["name"]}
+    if v["lat"]:
+        out["ll"] = [round(v["lat"], 5), round(v["lon"], 5)]
+    if v["address"] and "virtual venue" not in v["address"].lower():
+        out["ad"] = v["address"]
+    hours = json.loads(v["hours"] or "[]")
+    # у части магазинов в расписании Wolt заполнен один день недели — такому не верим
+    if sum(b - a for a, b in hours) >= 4 * 8 * 60:
+        out["hr"] = hours  # интервалы в минутах от понедельника 00:00 (Баку)
+    return out
+
+
 def export_catalog() -> dict:
     with db.session() as c:
-        venues = {r["slug"]: r["name"] for r in c.execute("SELECT slug, name FROM venues")}
+        venues = {v["slug"]: v for v in db.rows(c.execute("SELECT * FROM venues"))}
         offers = db.rows(c.execute(
             "SELECT venue_slug, name, category, price_azn, original_price_azn, image_url "
             "FROM offers WHERE price_azn > 0"))
@@ -137,7 +150,7 @@ def export_catalog() -> dict:
     with db.session() as c:
         _history(c, products, day)
 
-    out = {"updated": updated, "venues": [{"slug": s, "name": venues[s]} for s in sorted(venues)], "products": products}
+    out = {"updated": updated, "venues": [_venue(venues[s]) for s in sorted(venues)], "products": products}
     SITE_DATA.mkdir(parents=True, exist_ok=True)
     (SITE_DATA / "catalog.json").write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     return {"products": len(products), "venues": len(venues), "dropped_offers": dropped,
@@ -241,7 +254,8 @@ def export_cocktails() -> dict:
             "id": d["idDrink"], "n": d["strDrink"], "img": d.get("strDrinkThumb"),
             "cat": recipes_ru.CAT.get(d.get("strCategory"), d.get("strCategory")), "alc": d.get("strAlcoholic"),
             "glass": GLASS.get((d.get("strGlass") or "").lower(), d.get("strGlass")), "how": d.get("strInstructions") or "",
-            "ru": recipes_ru.HOW.get(d["idDrink"]), "v": d.get("strVideo"),
+            "ru": recipes_ru.HOW.get(d["idDrink"]) or recipes_ru_more.HOW.get(d["idDrink"]),
+            "cl": int(d["idDrink"] in recipes_ru.HOW), "v": d.get("strVideo"),
             "ing": ings,
         })
     out.sort(key=lambda x: x["n"].lower())

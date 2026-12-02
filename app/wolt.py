@@ -22,6 +22,11 @@ ASSORTMENT_URL = ("https://consumer-api.wolt.com/consumer-api/consumer-assortmen
 CATEGORY_URL = ("https://consumer-api.wolt.com/consumer-api/consumer-assortment/v1/venues/slug/"
                 "{slug}/assortment/categories/slug/{cat}?language=en")
 
+INFO_URL = "https://consumer-api.wolt.com/order-xp/web/v1/pages/venue/slug/{slug}/static"
+DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+INFO_TTL = 3 * 86400  # часы работы перечитываем раз в 3 дня
+STALE = 3 * 86400     # магазин, которого не видно 3 дня, убираем
+
 # Категории внутри магазинов, которые точно не алкоголь
 SKIP_CATEGORY_WORDS = (
     "water", "juice", "soda", "snack", "chips", "cigar", "tobacco", "hookah", "accessor", "ice", "glass",
@@ -50,6 +55,7 @@ async def discover_venues(client: httpx.AsyncClient) -> dict[str, dict]:
                         "name": v.get("name"),
                         "address": v.get("address"),
                         "rating": (v.get("rating") or {}).get("score"),
+                        "loc": v.get("location"),  # [долгота, широта]
                     }
     for slug in config.WOLT_EXTRA_VENUES:
         venues.setdefault(slug, {"slug": slug, "name": slug, "address": None, "rating": None})
@@ -67,11 +73,62 @@ def _walk_categories(cats, parent="", out=None):
     return out
 
 
+def week_intervals(opening: dict) -> list[list[int]]:
+    """События open/close по дням -> интервалы [начало, конец] в минутах от понедельника 00:00."""
+    ev = sorted((d * 1440 + e["value"] // 60, e["type"])
+                for d, day in enumerate(DAYS) for e in opening.get(day) or [] if e.get("type") in ("open", "close"))
+    opens = [t for t, k in ev if k == "open"]
+    closes = [t for t, k in ev if k == "close"]
+    if not opens:
+        return []
+    if not closes:
+        return [[0, 7 * 1440]]
+    out: list[list[int]] = []
+    for o in opens:
+        end = next((c for c in closes if c > o), closes[0] + 7 * 1440)
+        if out and o <= out[-1][1]:  # закрылся и открылся в одну минуту — это круглосуточно
+            out[-1][1] = max(out[-1][1], end)
+        else:
+            out.append([o, end])
+    return out
+
+
+async def refresh_info(client: httpx.AsyncClient) -> int:
+    """Часы работы и адреса магазинов (не чаще раза в 3 дня на магазин)."""
+    with db.session() as c:
+        slugs = [r["slug"] for r in c.execute(
+            "SELECT slug FROM venues WHERE coalesce(info_at,0) < ? AND updated_at > ? ORDER BY coalesce(info_at,0)",
+            (db.now() - INFO_TTL, db.now() - STALE))]
+    done = 0
+    for slug in slugs:
+        try:
+            r = await client.get(INFO_URL.format(slug=slug))
+            for _ in range(2):  # Wolt просит подождать — ждём
+                if r.status_code != 429:
+                    break
+                await asyncio.sleep(90)
+                r = await client.get(INFO_URL.format(slug=slug))
+            if r.status_code == 429:
+                log.warning("Wolt всё ещё просит подождать, часы работы дочитаем в другой раз")
+                break
+            r.raise_for_status()
+            j = r.json()
+            v = j.get("venue") or {}
+            hours = week_intervals((j.get("venue_raw") or {}).get("opening_times") or {})
+            with db.session() as c:
+                c.execute("UPDATE venues SET hours=?, address=coalesce(?, address), info_at=? WHERE slug=?",
+                          (json.dumps(hours) if hours else None, v.get("address"), db.now(), slug))
+            done += 1
+        except Exception as e:  # часы — дополнение, цены из-за них не теряем
+            log.warning("info %s failed: %s", slug, e)
+        await asyncio.sleep(2.5)  # чаще Wolt отвечает 429
+    return done
+
+
 async def fetch_venue(client: httpx.AsyncClient, slug: str) -> list[dict]:
     r = await client.get(ASSORTMENT_URL.format(slug=slug))
     if r.status_code != 200:
-        log.warning("venue %s: HTTP %s", slug, r.status_code)
-        return []
+        raise RuntimeError(f"HTTP {r.status_code}")  # сбой не должен стирать цены магазина
     data = r.json()
     cat_of = _walk_categories(data.get("categories"))
     raw_items = list(data.get("items", []))
@@ -82,7 +139,7 @@ async def fetch_venue(client: httpx.AsyncClient, slug: str) -> list[dict]:
                 continue
             cr = await client.get(CATEGORY_URL.format(slug=slug, cat=c["slug"]))
             if cr.status_code != 200:
-                continue
+                raise RuntimeError(f"{c['slug']}: HTTP {cr.status_code}")
             cd = cr.json()
             cat_of.update(_walk_categories([cd.get("category") or {}]))
             for iid in {i.get("id") for i in cd.get("items", [])} - set(cat_of):
@@ -130,9 +187,11 @@ async def sync(progress=None) -> dict:
             ts = db.now()
             with db.session() as c:
                 c.execute("INSERT INTO venues(slug,name,address,rating,updated_at) VALUES(?,?,?,?,?) "
-                          "ON CONFLICT(slug) DO UPDATE SET name=excluded.name, address=excluded.address, "
+                          "ON CONFLICT(slug) DO UPDATE SET name=excluded.name, address=coalesce(venues.address, excluded.address), "
                           "rating=excluded.rating, updated_at=excluded.updated_at",
                           (slug, v["name"], v["address"], v["rating"], ts))
+                if v.get("loc"):
+                    c.execute("UPDATE venues SET lon=?, lat=? WHERE slug=?", (*v["loc"], slug))
                 # снимок магазина целиком: что пропало из каталога — удаляем
                 c.execute("DELETE FROM offers WHERE source='wolt' AND venue_slug=?", (slug,))
                 c.executemany(
@@ -145,7 +204,13 @@ async def sync(progress=None) -> dict:
                 progress(i, len(venues), v["name"], len(items))
             await asyncio.sleep(0.7)  # бережно к Wolt
 
+        if not venues or len(failed) > len(venues) * 0.3:
+            raise RuntimeError(f"не ответили {len(failed)} магазинов из {len(venues)}, попробуем позже")
+        log.info("Часы работы обновлены: %d", await refresh_info(client))
+
     with db.session() as c:
+        c.execute("DELETE FROM offers WHERE source='wolt' AND seen_at < ?", (db.now() - STALE,))
+        c.execute("DELETE FROM venues WHERE updated_at < ?", (db.now() - STALE,))
         c.execute(
             """INSERT OR REPLACE INTO price_history(norm_key, volume_ml, day, min_price, avg_price, max_price, n_offers)
                SELECT norm_key, volume_ml, date('now','+4 hours'), min(price_azn), round(avg(price_azn),2),

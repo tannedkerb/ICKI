@@ -110,6 +110,10 @@ def init() -> None:
         cols = {r[1] for r in c.execute("PRAGMA table_info(offers)")}
         if "image_url" not in cols:  # миграция: фото товаров
             c.execute("ALTER TABLE offers ADD COLUMN image_url TEXT")
+        vcols = {r[1] for r in c.execute("PRAGMA table_info(venues)")}
+        for col in ("lat REAL", "lon REAL", "hours TEXT", "info_at INTEGER"):  # миграция: где магазин и когда открыт
+            if col.split()[0] not in vcols:
+                c.execute(f"ALTER TABLE venues ADD COLUMN {col}")
 
 
 def now() -> int:
