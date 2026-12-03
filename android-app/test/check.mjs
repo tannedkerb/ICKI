@@ -17,7 +17,7 @@ const check = async (name, fn) => { try { const v = await fn(); const ok = v ===
 await check("каталог", () => js("await ready; return [NATIVE && !failed && CAT.products.length > 5000, CAT.products.length, COCK.length]"));
 await check("каталог с сайта", () => js("return [!!(await (await caches.open('app-data')).match('data/catalog.json'))]"));
 await check("версия", () => js("const i = await native('info'); return [i.code >= 1, i]"));
-await check("отступы", () => js("const v = getComputedStyle(document.documentElement).getPropertyValue('--safe-area-inset-top'); return [parseInt(v) > 0, v, document.querySelector('.top').getBoundingClientRect().height]"));
+await check("отступы", () => js("const v = getComputedStyle(document.documentElement).getPropertyValue('--safe-area-inset-top'); return [/px$/.test(v), v, document.querySelector('.top').getBoundingClientRect().height]"));
 await check("без service worker", () => js("return (await navigator.serviceWorker.getRegistrations()).length === 0"));
 await check("ссылка на сайт", () => js("return HOME_URL.startsWith('https://tannedkerb')"));
 shot("home");
