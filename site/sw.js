@@ -1,6 +1,6 @@
 // Офлайн: оболочка и данные — сеть (до 4 с), иначе кеш; фото и шрифты — кеш по мере просмотра.
-const SHELL = "shell-v6", DATA = "data-v3", IMGS = "imgs-v2", FONTS = "fonts-v1";
-const FILES = ["./", "index.html", "style.css", "app.js", "more.js", "life.js", "talk.js", "qr.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png"];
+const SHELL = "shell-v7", DATA = "data-v3", IMGS = "imgs-v2", FONTS = "fonts-v1";
+const FILES = ["./", "index.html", "style.css", "app.js", "more.js", "life.js", "native.js", "talk.js", "qr.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png"];
 const DATA_FILES = ["data/catalog.json", "data/cocktails.json"];
 
 self.addEventListener("install", (e) => e.waitUntil(Promise.all([

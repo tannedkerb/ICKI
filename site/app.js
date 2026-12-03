@@ -24,10 +24,10 @@ const NEXT = { full: "half", half: "low", low: "empty", empty: "full" };
 
 // ---------- хранилище ----------
 const KEY = "barbaku.v1";
-const BLANK = { bar: [], tastings: [], drinks: [], limit: null, fav: [], cfav: [], list: [], seen: {}, own: [], col: [], q: null, mute: false, ig: null, bk: 0, bkl: 0 };
+const BLANK = { bar: [], tastings: [], drinks: [], limit: null, fav: [], cfav: [], list: [], seen: {}, own: [], col: [], q: null, mute: false, ig: null, bk: 0, bkl: 0, nt: null };
 let S = { ...BLANK };
 try { S = { ...BLANK, ...JSON.parse(localStorage.getItem(KEY) || "{}") }; } catch (e) { /* начнём с нуля */ }
-function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast("Не удалось сохранить"); } badge(); }
+function save() { nativeSync(); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast("Не удалось сохранить"); } badge(); }
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 function badge() { $("list-n").hidden = !S.list.length; $("list-n").textContent = S.list.length; }
 
@@ -39,7 +39,7 @@ function toast(t, undo) {
 
 // ---------- данные ----------
 let CAT = { products: [], venues: [], updated: 0 }, BY = new Map(), COCK = [], failed = false;
-const getJson = (u) => fetch(u).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
+const getJson = (u) => NATIVE ? nativeJson(u) : fetch(u).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
 const ready = Promise.all([getJson("data/catalog.json"), getJson("data/cocktails.json")]).then(([c, k]) => {
   CAT = c; BASE = k; mergeOwn(); BY = new Map(c.products.map((p) => [p.id, p])); relink(); listenOrders();
 }).catch(() => { failed = true; });
@@ -225,7 +225,7 @@ async function renderHome() {
   const local = ps.filter((p) => p.cc === "AZ" && p.img).slice(0, 14);
   const can = S.bar.some((b) => b.level !== "empty") ? COCK.filter(canMake).sort((a, b) => classic(b) - classic(a)).slice(0, 12) : [];
   $("home").innerHTML = `
-    <button class="igor talk" id="igor" onclick="poke()">${man()}<div class="bubble" id="bubble">${esc(hello)}</div><div class="tip">Нажми, поговорим</div></button><div class="chips" id="replies"></div>${backupCard()}
+    <button class="igor talk" id="igor" onclick="poke()">${man()}<div class="bubble" id="bubble">${esc(hello)}</div><div class="tip">Нажми, поговорим</div></button><div class="chips" id="replies"></div>${nativeCards()}${backupCard()}
     <div class="tiles">
       <button class="tile" onclick="openRoulette()">${ic("dice")}Рулетка</button>
       <button class="tile" onclick="openParty()">${ic("party")}Вечеринка</button>
@@ -345,7 +345,7 @@ function productView(p) {
   return [html, () => {
     loadWiki(p); loadSnacks(p);
     if ($("all-shops")) $("all-shops").onclick = () => { $("shops").innerHTML = shops.map(shop).join(""); };
-    $("share").onclick = (e) => { e.preventDefault(); share(p.n, `${p.n} — от ${azn(p.min)}`, `${location.origin}${location.pathname}#p=${p.id}`); };
+    $("share").onclick = (e) => { e.preventDefault(); share(p.n, `${p.n} — от ${azn(p.min)}`, `${HOME_URL}#p=${p.id}`); };
     if ($("ask")) $("ask").oninput = () => {
       const x = parseFloat($("ask").value.replace(",", ".")), v = $("verdict"); $("range")?.querySelector(".you")?.remove();
       if (!x) { v.textContent = ""; return; }
@@ -374,6 +374,7 @@ function toggleBar(id) {
   save(); sound("pop"); toast("Поставил в бар"); repaint(); if (tab === "bar") renderBar();
 }
 async function share(title, text, url) {
+  if (NATIVE) return native("share", { title, text: [text, url].filter(Boolean).join("\n") }).catch(() => {});
   try { if (navigator.share) await navigator.share({ title, text, url }); else { await navigator.clipboard.writeText([text, url].filter(Boolean).join("\n")); toast("Скопировано"); } } catch (e) { /* отменили */ }
 }
 
@@ -413,6 +414,11 @@ function openScan() {
 async function startCam() {
   let stream, dead = false;
   onLeave = () => { dead = true; stream?.getTracks().forEach((t) => t.stop()); };
+  if (NATIVE) {
+    try { const r = await native("scan"); if (!dead && r.code) { $("code").value = r.code; lookup(r.code); } }
+    catch (e) { if (!dead && $("cam-msg")) $("cam-msg").textContent = "Сканер не открылся: ему нужны сервисы Google, а в первый раз ещё и интернет. Цифры можно ввести вручную."; }
+    return;
+  }
   if (!("BarcodeDetector" in window) || !navigator.mediaDevices) { $("cam-msg").textContent = "Этот браузер не умеет читать штрихкоды камерой. На Android нужен Chrome. Цифры можно ввести вручную."; return; }
   try {
     stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
@@ -648,7 +654,7 @@ function cocktailView(c) {
     $("steps").onclick = (e) => e.target.closest("li")?.classList.toggle("done");
     $("made").onclick = () => { closeAll(); made(c, portions, true); };
     if ($("own-ed")) $("own-ed").onclick = () => openOwn(c.id);
-    $("share").onclick = (e) => { e.preventDefault(); share(c.n, c.n + "\n" + c.ing.map((i) => `${i.ru || i.en} ${measure(i.m || "", 1)}`.trim()).join("\n"), c.own ? "" : `${location.origin}${location.pathname}#c=${c.id}`); };
+    $("share").onclick = (e) => { e.preventDefault(); share(c.n, c.n + "\n" + c.ing.map((i) => `${i.ru || i.en} ${measure(i.m || "", 1)}`.trim()).join("\n"), c.own ? "" : `${HOME_URL}#c=${c.id}`); };
   }];
 }
 function toggleCFav(id) { S.cfav = S.cfav.includes(id) ? S.cfav.filter((x) => x !== id) : [id, ...S.cfav]; save(); repaint(); }
@@ -682,7 +688,7 @@ async function renderMe() {
   await ready;
   $("seg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.s === seg));
   $("me").innerHTML = { diary: diaryView, count: countView, fav: favView }[seg]() + `<div class="hd"><h2>Данные</h2></div><p class="muted small">Всё хранится только на этом телефоне. Сохраняй копию перед сменой телефона или очисткой Chrome.</p>
-    <div class="muted small" style="margin:6px 0 8px">${S.bk ? "Последняя копия: " + dayOf(S.bk) + "." : "Копии ещё не было."} Для переезда на новый телефон: сохрани тут, восстанови там.</div><div class="btns"><button class="btn ghost" onclick="exportData()">Сохранить копию</button><label class="btn ghost tap">Восстановить<input type="file" accept="application/json,.json" hidden onchange="importData(this.files[0])"></label></div><button class="btn ghost wide" onclick="toggleMute()">Звуки: ${S.mute ? "выключены" : "включены"}</button>`;
+    <div class="muted small" style="margin:6px 0 8px">${S.bk ? "Последняя копия: " + dayOf(S.bk) + "." : "Копии ещё не было."} Для переезда на новый телефон: сохрани тут, восстанови там.</div><div class="btns"><button class="btn ghost" onclick="exportData()">Сохранить копию</button><label class="btn ghost tap">Восстановить<input type="file" accept="application/json,.json" hidden onchange="importData(this.files[0])"></label></div><button class="btn ghost wide" onclick="toggleMute()">Звуки: ${S.mute ? "выключены" : "включены"}</button>${nativeMe()}`;
   if ($("s-limit")) $("s-limit").onchange = () => { const v = parseFloat($("s-limit").value); S.limit = v > 0 ? v : null; save(); renderMe(); };
 }
 function favView() {
@@ -738,12 +744,13 @@ function countView() {
 
 // ---------- копия ----------
 function exportData() { // файл со всем, что есть в приложении, включая свои коктейли с фото
+  if (NATIVE) return nativeBackup(false);
   const name = `igor-${new Date().toISOString().slice(0, 10)}.json`, a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(S)], { type: "application/json" }));
+  a.href = URL.createObjectURL(new Blob([JSON.stringify({ ...S, q: null })], { type: "application/json" }));
   a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   S.bk = Date.now(); save(); toast("Копия в загрузках: " + name); $("bk-card")?.remove(); if (tab === "me") renderMe();
 }
-const backupDue = () => S.bar.length + S.tastings.length + S.own.length + S.col.length >= 3 && Date.now() - Math.max(S.bk || 0, S.bkl || 0) > 7 * 864e5;
+const backupDue = () => !NATIVE && S.bar.length + S.tastings.length + S.own.length + S.col.length >= 3 && Date.now() - Math.max(S.bk || 0, S.bkl || 0) > 7 * 864e5;
 function backupLater() { S.bkl = Date.now(); save(); $("bk-card")?.remove(); }
 const backupCard = () => (backupDue() ? `<div class="card" id="bk-card" style="margin-top:14px"><b>${S.bk ? "Копии больше недели" : "Копии ещё нет"}</b><div class="muted small" style="margin:4px 0 12px">Бар и дневник живут только в этом телефоне. Сохрани файл, чтобы не потерять.</div><div class="btns"><button class="btn" onclick="exportData()">Сохранить копию</button><button class="btn ghost" onclick="backupLater()">Через неделю</button></div></div>` : "");
 const dayOf = (t) => new Date(t).toLocaleDateString("ru-RU", { day: "numeric", month: "long" });
@@ -757,7 +764,7 @@ async function importData(file) {
   const cnt = [[d.bar, "бутылок"], [d.tastings, "записей в дневнике"], [d.own, "своих коктейлей"], [d.fav, "в избранном"]].filter(([x]) => x.length).map(([x, w]) => `${w}: ${x.length}`).join("\n");
   if (!confirm(`Заменить всё, что сейчас в приложении, данными из файла?\n\n${cnt || "Файл пустой"}`)) return;
   const before = JSON.stringify(S), put = (x) => { S = x; mergeOwn(); listenOrders(); relink(); showTab("bar"); };
-  S = { ...BLANK, ...Object.fromEntries(arr.map((k) => [k, d[k]])), limit: +d.limit || null, mute: !!d.mute, q: null, bk: Date.now() };
+  S = { ...BLANK, ...Object.fromEntries(arr.map((k) => [k, d[k]])), limit: +d.limit || null, mute: !!d.mute, nt: S.nt, q: null, bk: Date.now() };
   put(S); toast("Восстановил", () => put({ ...BLANK, ...JSON.parse(before) }));
 }
 
@@ -770,7 +777,7 @@ async function route() {
   else if (k === "g") openMenu(v); else if (k === "scan") openScan(); else if (k === "list") openList(); else if (k === "roulette") openRoulette();
 }
 window.addEventListener("hashchange", route);
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+if (!NATIVE && "serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 navigator.storage?.persist?.();
 history.replaceState(null, "");
-badge(); $("home").innerHTML = `<div class="skel" style="aspect-ratio:1.7;border-radius:28px"></div>`; renderHome(); route();
+badge(); $("home").innerHTML = `<div class="skel" style="aspect-ratio:1.7;border-radius:28px"></div>`; renderHome(); route(); nativeStart();

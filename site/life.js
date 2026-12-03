@@ -123,7 +123,7 @@ function listenOrders() {
     let m, d; try { m = JSON.parse(e.data); d = JSON.parse(m.message); } catch (err) { return; }
     if (m.event !== "message" || q !== S.q || q.seen.includes(m.id) || typeof d.c !== "string" || typeof d.k !== "string") return;
     q.last = m.id; q.seen = [...q.seen, m.id].slice(-200);
-    if (q.list.length < 50) { const c = COCK.find((x) => x.id === d.c); if (c) { q.list.push({ id: m.id, c: c.id, who: String(d.n || "Гость").slice(0, 20), k: d.k.slice(0, 20), at: m.time * 1000 }); sound("bell"); navigator.vibrate?.([80, 60, 80]); toast(`${String(d.n || "Гость").slice(0, 20)}: ${c.n}`); } }
+    if (q.list.length < 50) { const c = COCK.find((x) => x.id === d.c); if (c) { q.list.push({ id: m.id, c: c.id, who: String(d.n || "Гость").slice(0, 20), k: d.k.slice(0, 20), at: m.time * 1000 }); if (NATIVE && document.hidden) native("notify", { title: "Новый заказ", text: `${String(d.n || "Гость").slice(0, 20)}: ${c.n}` }).catch(() => {}); sound("bell"); navigator.vibrate?.([80, 60, 80]); toast(`${String(d.n || "Гость").slice(0, 20)}: ${c.n}`); } }
     save(); orderBadge(); if ($("orders")) repaint();
   };
   orderBadge();

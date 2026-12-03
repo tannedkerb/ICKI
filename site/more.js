@@ -13,7 +13,7 @@ function locate() {
     LOC = { lat: p.coords.latitude, lon: p.coords.longitude, at: Date.now() };
     try { localStorage.setItem(LOC_KEY, JSON.stringify(LOC)); } catch (e) { /* не страшно */ }
     res(LOC);
-  }, (e) => { toast(e.code === 1 ? "Разреши сайту доступ к месту в настройках Chrome" : "Не получилось узнать место"); res(LOC); }, { timeout: 12000, maximumAge: 300000 }));
+  }, (e) => { toast(e.code === 1 ? "Разреши доступ к месту в настройках" : "Не получилось узнать место"); res(LOC); }, { timeout: 12000, maximumAge: 300000 }));
 }
 function kmTo(ll) { // по прямой
   if (!LOC || !ll) return null;
@@ -122,7 +122,7 @@ function openGuests() {
     const list = sets[gMode][1];
     const head = `<h2>Меню для гостей</h2><p class="muted small">Гость наводит камеру на код и видит фото и состав коктейлей. Ставить ничего не нужно.</p><div class="chips wrap">${Object.entries(sets).map(([k, [n, l]]) => `<button class="chip ${gMode === k ? "on" : ""}" onclick="gMode='${k}';repaint()">${n} (${l.length})</button>`).join("")}</div>`;
     if (!list.length) return `${head}<div class="empty">${ic("qr")}${gMode === "fav" ? "В избранном пока пусто." : "Поставь бутылки в «Мой бар», тогда будет что показать."}</div>`;
-    const url = `${location.origin}${location.pathname}#g=${menuCode(list)}`;
+    const url = `${HOME_URL}#g=${menuCode(list)}`;
     return [`${head}${qrSvg(url)}<div class="btns"><button class="btn" id="g-share">Отправить ссылку</button><button class="btn ghost" id="g-look">Посмотреть как гость</button></div>
       ${S.q ? `<button class="btn ghost wide" onclick="openOrders()">Заказы (${S.q.list.length})</button>` : `<button class="btn ghost wide" onclick="ordersOn()">Принимать заказы в приложение</button><p class="small muted">Заказы идут через открытый сервис ntfy.sh: туда уходит имя гостя и коктейль, хранится 12 часов.</p>`}
       <p class="small muted">Меню — снимок на сейчас: кончится бутылка, покажи код заново. Твои бутылки и записи гость не видит.</p>`, () => {

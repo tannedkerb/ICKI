@@ -1,0 +1,8 @@
+{
+  "appId": "az.igor.bar",
+  "appName": "Игорь",
+  "webDir": "www",
+  "backgroundColor": "#0d1210",
+  "server": { "androidScheme": "https" },
+  "plugins": { "SystemBars": { "style": "DARK", "insetsHandling": "css" } }
+}

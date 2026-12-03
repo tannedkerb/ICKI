@@ -1,0 +1,62 @@
+# Собирает APK, проверяет на эмуляторе и выкладывает в релизы. Запуск вручную: Actions -> Собрать APK.
+name: Собрать APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Выложить в релизы
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - name: Собрать
+        working-directory: android-app
+        env:
+          IGOR_KEY_PASS: ${{ secrets.IGOR_KEY_PASS }}
+          KEY_B64: ${{ secrets.IGOR_KEYSTORE_B64 }}
+        run: |
+          echo "$KEY_B64" | base64 -d > "$RUNNER_TEMP/igor.jks"
+          export IGOR_KEYSTORE="$RUNNER_TEMP/igor.jks"
+          rm -rf www && cp -r ../site www && rm -rf www/app www/sw.js
+          npm ci && npx cap sync android
+          cd android && chmod +x gradlew && ./gradlew --no-daemon assembleRelease assembleDebug
+          cp app/build/outputs/apk/release/app-release.apk ../igor.apk
+          cp app/build/outputs/apk/debug/app-debug.apk ../debug.apk
+          rm "$RUNNER_TEMP/igor.jks"
+          "$ANDROID_HOME"/build-tools/*/apksigner verify --print-certs ../igor.apk 2>/dev/null || $(ls -d "$ANDROID_HOME"/build-tools/* | tail -1)/apksigner verify --print-certs ../igor.apk
+          ls -la ../*.apk
+      - name: Разрешить KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Проверить на эмуляторе
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          working-directory: android-app
+          script: bash test/run.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: igor, path: android-app/shots/ }
+      - name: Выложить
+        if: inputs.release
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          v=$(grep -oP 'versionName "\K[^"]+' android-app/android/app/build.gradle)
+          gh release create "app-$v" android-app/igor.apk --title "Игорь $v для Android" --notes "Установка: https://tannedkerb.github.io/ICKI/app/"
