@@ -254,6 +254,12 @@ function man(extra = "") { // костюм и настроение поверх 
   const w = costume();
   return MAN.replace('class="man"', `class="man ${mood()}"`).replace("</svg>", (w ? WEAR[w] : "") + extra + "</svg>");
 }
+// моргает скриптом: CSS-анимацию телефон выключает при экономии заряда
+function blink(twice = Math.random() < 0.2) {
+  const all = document.querySelectorAll(".man"); all.forEach((m) => m.classList.add("blink"));
+  setTimeout(() => { all.forEach((m) => m.classList.remove("blink")); if (twice) setTimeout(() => blink(false), 130); }, 140);
+}
+(function blinkLoop() { setTimeout(() => { if (!document.hidden) blink(); blinkLoop(); }, 2200 + Math.random() * 3200); })();
 let pokes = 0, pokeT = 0;
 function poke() {
   pokes = Date.now() - pokeT < 1200 ? pokes + 1 : 0; pokeT = Date.now();
