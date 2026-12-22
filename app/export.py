@@ -22,15 +22,23 @@ from . import classify, config, db, merge, photos, recipes_ru, recipes_ru_more, 
 SITE_DATA = config.ROOT / "site" / "data"
 COCKTAILS_CACHE = config.ROOT / "data" / "cocktails_raw.json"
 
+# сначала цвет словом, потом по сорту и месту; слово целое или с начала: в «Qarabağ» нет «ağ», а каберне-совиньон красный
+WINE_COLORS = [("розовое", re.compile(r"\b(ros[eé](?! (du pin|pauillac|figeac|st|saint))|rosato|rosado|blush|pink|çəhrayı|[cç][eə]hray[iı]|chehrayi)\b|розов", re.I)),
+               ("красное", re.compile(r"\bred,? (dry|semi|sweet|sour|wine|table)", re.I)),  # «Cheval Blanc … red dry»
+               ("белое", re.compile(r"\b(whites?|wei(ss|ß)|(?<!cheval )blancs?|blanca|blanco|bianc[oa]|branco|ağ|agh?)\b|\bбел(ое|ый)", re.I)),
+               ("красное", re.compile(r"\b(reds?|rouge|ross[oa]|tint[oa]|q[iı]rm[iı]z[iı]|noir|nuar|nero)\b|красн", re.I)),
+               ("красное", re.compile(r"\b(merlot?|cab|[ck]aberne|cabernet|saperavi|malbec|[sş]h?iraz|syrah|tempranillo|m[aəe]d?t?r[aəe]s[aəe]|sangiovese|"
+                                      r"primitivo|zinfandel|montepulciano d|garnacha|grenache|carmen[eè]re|pinotage|aleatico|barbera|dolcetto|nebbiolo|"
+                                      r"ner?groamaro|aglianico|corvina|k?[hx]indo[gqğ]n|alicante|(petit )?verdot)", re.I)),
+               ("белое", re.compile(r"\b([csş]h?ardon|sauvignon|semillon|r[ie]+slin|pinot gri|rka[ts]+iteli|bayan ?[sş]h?ir|mosc?ato|mus[ck]at|"
+                                    r"gew[uü]rz|traminer|verdejo|viog|vermentino|trebbiano|albari|chenin|chablis|soave|gavi|tsinandali|sancerre|"
+                                    r"pouilly|sauternes|entre deux|muscadet|orvieto|tokaj)", re.I)),
+               ("красное", re.compile(r"\b(chianti|barolo|barbaresco|brunello|valpolicella|amarone|bardolino|kindzmarauli|k?[hx]vanchkara|mukuzani|akhasheni|"
+                                      r"[ck]a[gq]or|bordeaux|medoc|margaux|pauillac|pomerol|saint.emilion|rioja|priorat|vino nobile|montepulciano)\b", re.I))]
+
+
 def wine_color(name: str) -> str | None:
-    n = name.lower()
-    if re.search(r"ros[ée]|розов|çəhrayı|pink", n):
-        return "розовое"
-    if re.search(r"white|blanc|bianco|blanco|белое|ağ |chardonnay|sauvignon|riesling|pinot grigio|rkatsiteli|madrasa ağ|bayan", n):
-        return "белое"
-    if re.search(r"red|rouge|rosso|tinto|красн|qırmızı|merlot|cabernet|saperavi|malbec|shiraz|syrah|pinot noir|tempranillo|madrasa|matrasa", n):
-        return "красное"
-    return None
+    return next((c for c, rx in WINE_COLORS if rx.search(name)), None)
 
 
 # магазины кладут в «местное» и чужое
@@ -75,6 +83,18 @@ def _history(c, products: list[dict], day: str) -> None:
                 m = p["min"]  # утром карточек могло быть две
             if not h or h[-1][1] != m:
                 h.append([d, m])  # только дни, когда цена менялась
+
+
+def _inherit(products: list[dict], was: list[dict]) -> None:
+    """Магазины сменили написание, и у карточки новый номер: вчерашние номера остаются за ней, избранное и бар её узнают."""
+    owner = {x: p for p in reversed(products) for x in p.get("x", [])} | {p["id"]: p for p in products}
+    for w in was:
+        ids = [w["id"], *w.get("x", [])]
+        p = next((owner[i] for i in ids if i in owner), None)
+        for i in ids if p else []:
+            if i not in owner:
+                p.setdefault("x", []).append(i)
+                owner[i] = p
 
 
 def _venue(v: dict) -> dict:
@@ -154,7 +174,7 @@ def export_catalog(scan: int = 0) -> dict:
             if m := re.search(r"(?<![\d.,])0 (\d{1,2})\s*lt?\b", o["name"], re.I):
                 old.append(hashlib.md5(f"{classify.key(o['name'], t)}|{int(m[1]) * 1000 if len(m[1]) == 1 else None}".encode()).hexdigest()[:10])
         if old:
-            p["x"] = old
+            p["x"] = list(dict.fromkeys(old))
         if g.get("codes"):
             p["b"] = g["codes"]
         abv = next((a for o in good if (a := classify.parse_abv(o["name"]))), None)
@@ -182,6 +202,10 @@ def export_catalog(scan: int = 0) -> dict:
         if best:
             p["k"] = boxes[best]  # фото на белом фоне, рамка бутылки в процентах
         p["img"] = best or (p["img"][0] if p["img"] else None)
+    try:
+        _inherit(products, json.loads((SITE_DATA / "catalog.json").read_text(encoding="utf-8"))["products"])
+    except (OSError, ValueError, KeyError) as e:
+        print("вчерашнего каталога нет, номера не переношу:", e)
     day = time.strftime("%Y-%m-%d", time.gmtime(updated + 4 * 3600))
     with db.session() as c:
         _history(c, products, day)
