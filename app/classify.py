@@ -7,7 +7,7 @@ _WORDS = [
     ("вермут", r"vermouth|vermut|вермут"),
     ("ликёр", r"liqueurs?|ликер|ликёр|lik[oö]r|nastoy\w*|настойк\w*|tincture|sambuca|самбука|limoncello|absinthe?|absin|абсент|amaretto|triple sec|schnapps"),
     ("раки", r"rak[iı]|ouzo"),
-    ("игристое", r"champagne|шампанское|şampan|prosecco|proseco|cremant|spumante|lambrusco|sparkling|cava"),
+    ("игристое", r"champagne|шампанское|şampan|prosecco|proseco|cremant|spumante|lambrusco|sparkling|cava|(?<!barbera d')asti|brut(?!\s+ipa)|martini ros[eé] extra dry"),
     ("виски", r"whiske?y|viskisi|виски|viski|bourbon|scotch|single malt"),
     ("коньяк", r"cognac|коньяк|konyak|conyak|brandy|бренди|armagnac|calvados|grappa|граппа|chacha|чача"),
     ("текила", r"tequila|текила|mezcal|мескаль"),

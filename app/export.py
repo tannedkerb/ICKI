@@ -141,6 +141,11 @@ def export_catalog() -> dict:
                    ([o["original_price_azn"]] if (o["original_price_azn"] or 0) > o["price_azn"] else []) for o in good]}
         # прежние номера склеенных карточек: по ним приложение узнаёт бутылки из бара и избранного
         old = [i for kv in g["old"] if (i := hashlib.md5(f"{kv[0]}|{kv[1]}".encode()).hexdigest()[:10]) != p["id"]]
+        if k.startswith("~игристое "):  # «Асти» и «Брют» раньше числились вермутом или вином, номер карточки был другой
+            old += [hashlib.md5(f"~{was} {k.split(' ', 1)[1]}|{vol}".encode()).hexdigest()[:10] for was in ("вермут", "вино")]
+        for o in g["offers"]:  # «0 5lt» раньше читалось как 5 литров, номер карточки тоже был другой
+            if m := re.search(r"(?<![\d.,])0 (\d{1,2})\s*lt?\b", o["name"], re.I):
+                old.append(hashlib.md5(f"{classify.key(o['name'], t)}|{int(m[1]) * 1000 if len(m[1]) == 1 else None}".encode()).hexdigest()[:10])
         if old:
             p["x"] = old
         abv = next((a for o in good if (a := classify.parse_abv(o["name"]))), None)

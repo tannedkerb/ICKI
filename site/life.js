@@ -242,10 +242,10 @@ function autoCostume(d = new Date()) {
   return d.getDay() >= 5 && d.getHours() >= 19 || d.getDay() === 6 ? "shades" : "";
 }
 const WEAR = {
-  santa: `<path d="M46 62C50 24 84 2 128 14q30 8 36 40-18-14-30-6l12 14z" fill="#d8432f"/><rect x="40" y="52" width="120" height="17" rx="8.500" fill="#fff"/><circle cx="164" cy="56" r="11" fill="#fff"/>`,
-  papakha: `<path d="M44 62q-6-52 56-54 62 2 56 54z" fill="#2c2019"/><path d="M48 58q8-8 14 0t14 0 14 0 14 0 14 0 14 0 14 0M54 40q8-8 14 0t14 0 14 0 14 0 14 0 14 0M66 22q8-7 14 0t14 0 14 0 14 0" stroke="#4d392c" stroke-width="5" fill="none" stroke-linecap="round"/>`,
-  pumpkin: `<path d="M48 64q-4-46 52-48 56 2 52 48z" fill="#e8842a"/><path d="M78 20q-8 20-6 44M100 16v48M122 20q8 20 6 44" stroke="#b85f14" stroke-width="4" fill="none"/><path d="M96 18q2-12 12-14" stroke="#4c7a35" stroke-width="7" fill="none" stroke-linecap="round"/>`,
-  straw: `<ellipse cx="100" cy="56" rx="82" ry="13" fill="#e0bf72"/><path d="M58 54q0-38 42-38t42 38z" fill="#ecd08c"/><path d="M57 48h86v9H57z" fill="#d8432f"/>`,
+  santa: `<path d="M50 63C51 33 70 9 101 8c33-1 57 17 67 57l4 16c-8-12-16-20-24-24Q100 40 50 63z" fill="#d8432f"/><path d="M149 55c-3-14-12-25-26-31" stroke="#a82c1c" stroke-width="3.500" stroke-linecap="round" fill="none" opacity=".6"/><path d="M50 64Q100 43 150 64" stroke="#fff" stroke-width="17" stroke-linecap="round" fill="none"/><circle cx="171" cy="82" r="11" fill="#fff"/>`,
+  papakha: `<path d="M46 65C36 26 58 6 100 6s64 20 54 59Q100 44 46 65z" fill="#2c2019"/><path d="M53 50q7-8 14-2t14-2 14-1 14 1 14 2 14 3 10 0M52 34q7-8 14-1t14-1 14 0 14 0 14 1 14 1 12 0M66 18q7-7 14-1t14 0 14 0 14 1 12 0" stroke="#4d392c" stroke-width="5" fill="none" stroke-linecap="round"/>`,
+  pumpkin: `<path d="M48 64c-5-34 14-48 52-48s57 14 52 48Q100 44 48 64z" fill="#e8842a"/><path d="M80 19q-11 16-8 36M100 16v36M120 19q11 16 8 36" stroke="#b85f14" stroke-width="4" stroke-linecap="round" fill="none"/><path d="M96 18q2-12 12-14" stroke="#4c7a35" stroke-width="7" fill="none" stroke-linecap="round"/>`,
+  straw: `<ellipse cx="100" cy="52" rx="82" ry="13" fill="#e0bf72"/><path d="M58 50q0-38 42-38t42 38z" fill="#ecd08c"/><path d="M57 44h86v9H57z" fill="#d8432f"/>`,
   shades: `<path d="M60 82h34q2 22-16 23-18-1-18-23zM106 82h34q0 22-18 23-18-1-16-23zM92 84q8-5 16 0M60 84l-10-4M140 84l10-4" fill="#14181a" stroke="#14181a" stroke-width="4" stroke-linejoin="round"/><path d="M67 87l9 8M113 87l9 8" stroke="#fff" stroke-width="3" opacity=".45" stroke-linecap="round"/>`,
   love: `<path d="M100 40s-16-10-16-21a8.500 8.500 0 0 1 16-4 8.500 8.500 0 0 1 16 4c0 11-16 21-16 21z" fill="#e0475b"/>`,
 };
