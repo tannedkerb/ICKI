@@ -565,10 +565,11 @@ const SAME = [[/triple sec|cointreau|orange curacao|orange liqueur|grand marnier
   [/campari/, /campari|кампари/], [/aperol/, /aperol|апероль/], [/lillet/, /lillet/], [/dubonnet/, /dubonnet/], [/malibu|coconut liqueur/, /malibu|batida|coconut|малибу/], [/melon/, /melon|midori/],
   [/maraschino liqueur/, /maraschino/], [/creme de cassis/, /cassis/], [/creme de menthe/, /menthe|mint liq/], [/creme de cacao|chocolate liqueur/, /cacao|chocolate/], [/blue cura/, /blue cura/], [/peach.*schnapps|peachtree/, /peach|archers/],
   [/cherry (brandy|liqueur|heering)/, /cherry|вишн/], [/banan/, /banan/], [/limoncello/, /limoncello/], [/ouzo/, /ouzo/], [/frangelico/, /frangelico/], [/galliano/, /galliano/], [/elderflower|st\. germain/, /elderflower|germain/], [/port\b/, /\bport\b|porto|портвейн/], [/sherry/, /sherry|херес/], [/cachaca/, /cacha[cç]a|кашаса/], [/mezcal/, /mezcal|мескаль/], [/passoa|passion.*liq/, /passoa/], [/apricot brandy/, /apricot/]];
+const hasWord = (n, k) => ` ${n} `.includes(` ${k} `) || ` ${n} `.includes(` ${k}s `); // целым словом: в «Original» нет джина
 function fits(b, ing) { // b — бутылка из бара или товар каталога
   const key = ing.en.toLowerCase(), n = norm(b.n), same = SAME.find(([a]) => a.test(key));
   if (same) return same[1].test(n);
-  if (n.includes(norm(key))) return b.t !== "ликёр" || ing.type === "ликёр";
+  if (hasWord(n, norm(key))) return b.t !== "ликёр" || ing.type === "ликёр";
   if (ing.type === "биттер") return b.t === "биттер" || (/angostura|ангостур|peychaud|\bbitters\b|bitter truth/.test(n) && b.t !== "ром");
   if (!ing.generic) return false;
   if (ing.type === "вермут") {
