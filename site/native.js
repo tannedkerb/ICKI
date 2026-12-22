@@ -5,26 +5,21 @@ const HOME_URL = NATIVE ? SITE : location.origin + location.pathname; // ссы�
 const native = (method, opts = {}) => Capacitor.nativePromise("Igor", method, opts);
 let appInfo = null, newApp = null, syncT = 0;
 
-async function nativeJson(u) { // каталог свежий с сайта, без сети последний скачанный, в крайнем случае из APK
-  const ok = async (r) => { if (!r || !r.ok) throw new Error(r?.status); return r.json(); };
-  const bundled = () => fetch(u).then(ok);
-  if (!u.includes("catalog")) return bundled();
-  const box = await caches.open("app-data").catch(() => null);
-  try {
-    const r = await fetch(SITE + u, { signal: AbortSignal.timeout(7000), cache: "no-cache" }), copy = r.clone(), d = await ok(r);
-    if (!Array.isArray(d.products) || !d.products.length) throw new Error("пусто");
-    box?.put(u, copy).catch(() => {}); return d;
-  } catch (e) {
-    const [a, b] = await Promise.all([box?.match(u).then(ok).catch(() => null), bundled().catch(() => null)]);
-    if (!a && !b) throw e;
-    return !a ? b : !b || a.updated >= b.updated ? a : b;
-  }
+const okJson = async (r) => { if (!r || !r.ok) throw new Error(r?.status); return r.json(); };
+async function nativeQuick(u) { // последнее скачанное, иначе то, что приехало с приложением
+  if (u.includes("catalog")) { const d = await caches.open("app-data").then((b) => b.match(u)).then(okJson).catch(() => null); if (d) return d; }
+  return fetch(u).then(okJson).catch(() => null);
+}
+async function nativeFresh() {
+  const u = "data/catalog.json", r = await fetch(SITE + u, { signal: AbortSignal.timeout(30000), cache: "no-cache" }), copy = r.clone(), d = okCat(await okJson(r));
+  caches.open("app-data").then((b) => b.put(u, copy)).catch(() => {});
+  return d;
 }
 function nativeSync() { // что помнить фоновой проверке цен
   if (!NATIVE || failed || !BY.size) return;
   clearTimeout(syncT);
   syncT = setTimeout(async () => {
-    const items = S.fav.map((id) => BY.get(id)).filter(Boolean).map((p) => ({ id: p.id, n: p.n, min: p.min }));
+    const items = S.fav.map((id) => BY.get(id)).filter(Boolean).map((p) => ({ id: p.id, n: p.n, min: p.min, want: S.want[p.id] || 0 }));
     if (items.length && S.nt == null) { // первый раз спрашиваем, потом только по кнопке
       S.nt = false; S.nt = (await native("askNotify").catch(() => ({}))).granted === true; save(); if (tab === "me") renderMe();
     }
@@ -48,7 +43,7 @@ function nativeCards() {
   const move = hasData() ? "" : `<div class="card" style="margin-top:14px"><b>Переезжаешь с сайта?</b><div class="muted small" style="margin:4px 0 12px">Открой Игоря в Chrome, «Моё» → «Сохранить копию». Потом выбери тут этот файл из загрузок.</div><label class="btn wide tap" style="display:block;text-align:center">Выбрать файл<input type="file" accept="application/json,.json" hidden onchange="importData(this.files[0])"></label></div>`;
   return up + move;
 }
-const nativeMe = () => (NATIVE ? `<button class="btn ghost wide" onclick="toggleNotify()">Уведомления о ценах: ${S.nt ? "включены" : "выключены"}</button><p class="small muted">${appInfo ? `Версия ${esc(appInfo.name)}. ` : ""}Цены избранного проверяю пару раз в день, даже когда приложение закрыто. Копию сохраняю сам раз в неделю.</p>` : "");
+const nativeMe = () => (NATIVE ? `<button class="btn ghost wide" onclick="toggleNotify()">Уведомления о ценах: ${S.nt ? "включены" : "выключены"}</button><p class="small muted">${appInfo ? `Версия ${esc(appInfo.name)}, код ${esc(appInfo.web)}. ` : ""}Цены избранного проверяю пару раз в день, даже когда приложение закрыто. Копию сохраняю сам раз в неделю.</p>` : "");
 async function nativeLaunch() { // открыли из уведомления
   const r = await native("launch").catch(() => ({}));
   if (r.p) { await ready; if (BY.has(r.p)) { closeAll(); setTimeout(() => openProduct(r.p), 60); } }
@@ -58,7 +53,10 @@ async function nativeStart() {
   document.addEventListener("visibilitychange", () => { if (!document.hidden) nativeLaunch(); });
   appInfo = await native("info").catch(() => null);
   await ready; nativeSync(); nativeLaunch();
-  if (!failed && hasData() && Date.now() - (S.bk || 0) > 7 * 864e5) nativeBackup(true);
+  if (failed) return;
+  await native("booted").catch(() => {}); // новый код запустился, откатывать не надо
+  native("update").then((r) => { if (r.ready) toast("Скачал обновление, включу при следующем запуске"); }).catch(() => {});
+  if (hasData() && Date.now() - (S.bk || 0) > 7 * 864e5) nativeBackup(true);
   try {
     const v = await fetch(SITE + "app/version.json", { cache: "no-cache" }).then((r) => r.json());
     if (appInfo && v.code > appInfo.code) { newApp = v; if (tab === "home" && !stack.length) renderHome(); }

@@ -86,6 +86,7 @@ _BARE = re.compile(r"(?<![\d.,])(0[.,]\d{1,3}|[12][.,][05])(?![\d%.,]|\s*%)")
 
 
 def parse_volume(text: str) -> int | None:
+    text = re.sub(r"(?<![\d.,])0 (\d{1,2})\s*(lt?)\b", r"0.\1\2", text, flags=re.I)  # «0 5lt» — это 0,5 л
     m = _VOL.search(text)
     if m:
         n, u = float(m.group(1).replace(",", ".")), m.group(2).lower()

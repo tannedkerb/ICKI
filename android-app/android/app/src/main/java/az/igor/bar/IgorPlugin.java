@@ -8,9 +8,13 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.database.Cursor;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.MediaStore;
+import android.view.Window;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.work.Constraints;
 import androidx.work.ExistingPeriodicWorkPolicy;
 import androidx.work.NetworkType;
@@ -43,8 +47,46 @@ public class IgorPlugin extends Plugin {
     public void info(PluginCall call) {
         try {
             PackageInfo p = getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0);
-            call.resolve(new JSObject().put("code", p.getLongVersionCode()).put("name", p.versionName));
+            call.resolve(new JSObject().put("code", p.getLongVersionCode()).put("name", p.versionName)
+                .put("web", Updater.now(getContext()).isEmpty() ? Updater.own(getContext()) : Updater.now(getContext())));
         } catch (Exception e) { call.reject("info", e); }
+    }
+
+    @PluginMethod
+    public void booted(PluginCall call) { Updater.booted(getContext()); call.resolve(); }
+
+    @PluginMethod
+    public void update(PluginCall call) {
+        new Thread(() -> {
+            try {
+                long code = getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0).getLongVersionCode();
+                call.resolve(new JSObject().put("ready", Updater.update(getContext(), code)));
+            } catch (Exception e) { call.reject("update " + e.getMessage(), e); }
+        }).start();
+    }
+
+    /** Цвет под строкой состояния и цвет значков на ней. */
+    @PluginMethod
+    public void paint(PluginCall call) {
+        int bg;
+        try { bg = Color.parseColor(call.getString("bg", "#0d1210")); } catch (IllegalArgumentException e) { call.reject("bg"); return; }
+        boolean light = call.getBoolean("light", false);
+        getActivity().runOnUiThread(() -> {
+            Window w = getActivity().getWindow();
+            w.getDecorView().setBackgroundColor(bg);
+            getBridge().getWebView().setBackgroundColor(bg);
+            WindowInsetsControllerCompat c = WindowCompat.getInsetsController(w, w.getDecorView());
+            c.setAppearanceLightStatusBars(light);
+            c.setAppearanceLightNavigationBars(light);
+            call.resolve();
+        });
+    }
+
+    @PluginMethod
+    public void widget(PluginCall call) {
+        prefs().edit().putString("jokes", call.getString("jokes", "[]")).putString("sub", call.getString("sub", "")).apply();
+        IgorWidget.refresh(getContext());
+        call.resolve();
     }
 
     @PluginMethod

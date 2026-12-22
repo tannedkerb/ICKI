@@ -54,8 +54,11 @@ public class PriceWorker extends Worker {
                 JSONObject w = watch.getJSONObject(i), p = by.get(w.getString("id"));
                 if (p == null) continue;
                 double was = w.getDouble("min"), now = p.getDouble("min");
-                if (now < was * 0.97) {
-                    String id = p.getString("id");
+                double want = w.optDouble("want", 0);
+                String id = p.getString("id");
+                if (want > 0) { // ждём конкретную цену, мелочи не пишем
+                    if (now <= want && was > want) Notes.show(c, "prices", "Цены избранного", id.hashCode(), "Дождались: " + p.getString("n"), "Теперь от " + money(now) + ", а ждали " + money(want) + ".", id);
+                } else if (now < was * 0.97) {
                     Notes.show(c, "prices", "Цены избранного", id.hashCode(), p.getString("n") + " дешевле",
                         "Было от " + money(was) + ", теперь от " + money(now) + ".", id);
                 }

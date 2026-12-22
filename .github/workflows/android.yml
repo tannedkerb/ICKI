@@ -30,7 +30,7 @@ jobs:
         run: |
           echo "$KEY_B64" | base64 -d > "$RUNNER_TEMP/igor.jks"
           export IGOR_KEYSTORE="$RUNNER_TEMP/igor.jks"
-          rm -rf www && cp -r ../site www && rm -rf www/app www/sw.js
+          rm -rf www && cp -r ../site www && python3 ../app/bundle.py www > web.txt && cut -d" " -f1 web.txt > www/web-version.txt && rm -rf www/app www/sw.js
           npm ci && npx cap sync android
           cd android && chmod +x gradlew && ./gradlew --no-daemon assembleRelease assembleDebug
           cp app/build/outputs/apk/release/app-release.apk ../igor.apk

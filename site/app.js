@@ -24,9 +24,11 @@ const NEXT = { full: "half", half: "low", low: "empty", empty: "full" };
 
 // ---------- хранилище ----------
 const KEY = "barbaku.v1";
-const BLANK = { bar: [], tastings: [], drinks: [], limit: null, fav: [], cfav: [], list: [], seen: {}, own: [], col: [], q: null, mute: false, ig: null, bk: 0, bkl: 0, nt: null };
+const BLANK = { bar: [], tastings: [], drinks: [], limit: null, fav: [], cfav: [], list: [], seen: {}, own: [], col: [], q: null, mute: false, ig: null, bk: 0, bkl: 0, nt: null, look: null, wear: "auto", want: {} };
 let S = { ...BLANK };
 try { S = { ...BLANK, ...JSON.parse(localStorage.getItem(KEY) || "{}") }; } catch (e) { /* начнём с нуля */ }
+if (!S.want || typeof S.want !== "object") S.want = {};
+applyLook();
 function save() { nativeSync(); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast("Не удалось сохранить"); } badge(); }
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 function badge() { $("list-n").hidden = !S.list.length; $("list-n").textContent = S.list.length; }
@@ -39,10 +41,21 @@ function toast(t, undo) {
 
 // ---------- данные ----------
 let CAT = { products: [], venues: [], updated: 0 }, BY = new Map(), COCK = [], failed = false;
-const getJson = (u) => NATIVE ? nativeJson(u) : fetch(u).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
-const ready = Promise.all([getJson("data/catalog.json"), getJson("data/cocktails.json")]).then(([c, k]) => {
-  CAT = c; BASE = k; mergeOwn(); BY = new Map(c.products.map((p) => [p.id, p])); relink(); listenOrders();
+const getJson = (u) => fetch(u).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
+const okCat = (d) => { if (!Array.isArray(d?.products) || !d.products.length) throw new Error("пусто"); return d; };
+function setCat(c) { CAT = c; BY = new Map(c.products.map((p) => [p.id, p])); relink(); widgetSync(); }
+// Сначала показываем то, что уже есть в телефоне, свежие цены подставляем, когда скачаются
+const quick = (u) => (NATIVE ? nativeQuick(u) : caches.match(u, { ignoreSearch: true }).then((r) => r.json()).catch(() => null));
+const ready = Promise.all([quick("data/catalog.json"), quick("data/cocktails.json")]).then(async ([c, k]) => {
+  const had = !!c?.products?.length;
+  [c, k] = await Promise.all([had ? c : freshCat(), k || getJson("data/cocktails.json")]);
+  BASE = k; mergeOwn(); setCat(okCat(c)); listenOrders();
+  if (had) freshCat().then((n) => {
+    if (n.updated <= CAT.updated) return;
+    setCat(n); okShops = null; if (!stack.length && window.scrollY < 40 && tab !== "home") render(); else if (!stack.length && tab === "home" && window.scrollY < 40) renderHome(true);
+  }).catch(() => {});
 }).catch(() => { failed = true; });
+const freshCat = () => (NATIVE ? nativeFresh() : getJson("data/catalog.json?net=1").then(okCat));
 
 // товар в баре, дневнике или списке мог сменить код — находим его по фото или названию
 function relink() {
@@ -50,6 +63,7 @@ function relink() {
   const now = (id) => was.get(id) || id;
   for (const b of [...S.bar, ...S.tastings]) if (b.pid) b.pid = now(b.pid);
   S.fav = [...new Set(S.fav.map(now))];
+  S.want = Object.fromEntries(Object.entries(S.want).map(([k, v]) => [now(k), v]));
   { const m = new Map(); for (const x of S.list) { const pid = now(x.pid), y = m.get(pid); if (y) y.n += x.n; else m.set(pid, { ...x, pid }); } S.list = [...m.values()]; }
   const byImg = new Map(), byName = new Map(), pack = (n, v) => norm(n) + "|" + (v || "");
   for (const p of CAT.products) { if (p.img) byImg.set(p.img, p); byName.set(pack(p.n, p.v), p); }
@@ -213,10 +227,10 @@ function seeded(list, salt = 0) { // «дня»: одинаковый выбор
 }
 const rail = (title, list, more) => (list.length ? `<div class="hd"><h2>${title}</h2>${more || ""}</div><div class="rail">${list.map(productCard).join("")}</div>` : "");
 
-async function renderHome() {
+async function renderHome(keep) { // keep: цены обновились, а Игорь пусть договорит
   await ready;
   if (failed) { $("home").innerHTML = offline; return; }
-  const hello = greet();
+  const talk = keep && $("bubble") ? $("bubble").textContent : null, hello = talk ?? greet();
   const ps = CAT.products;
   const real = ps.filter((p) => deal(p)?.real).sort((a, b) => b.c * (restAvg(b) - b.min) / restAvg(b) - a.c * (restAvg(a) - a.min) / restAvg(a)).slice(0, 14);
   const drops = ps.filter((p) => drop(p) >= 3).sort((a, b) => b.c - a.c).slice(0, 14);
@@ -225,7 +239,7 @@ async function renderHome() {
   const local = ps.filter((p) => p.cc === "AZ" && p.img).slice(0, 14);
   const can = S.bar.some((b) => b.level !== "empty") ? COCK.filter(canMake).sort((a, b) => classic(b) - classic(a)).slice(0, 12) : [];
   $("home").innerHTML = `
-    <button class="igor talk" id="igor" onclick="poke()">${man()}<div class="bubble" id="bubble">${esc(hello)}</div><div class="tip">Нажми, поговорим</div></button><div class="chips" id="replies"></div>${nativeCards()}${backupCard()}
+    <button class="igor talk" id="igor" onclick="poke()">${snow()}${man()}<div class="bubble" id="bubble">${esc(hello)}</div><div class="tip">Нажми, поговорим</div></button><div class="chips" id="replies"></div>${nyCard()}${nativeCards()}${backupCard()}
     <div class="tiles">
       <button class="tile" onclick="openRoulette()">${ic("dice")}Рулетка</button>
       <button class="tile" onclick="openParty()">${ic("party")}Вечеринка</button>
@@ -243,6 +257,7 @@ async function renderHome() {
     ${rail("Избранное", favs, `<button onclick="seg='fav';showTab('me')">Все</button>`)}
     ${rail("Местное", local, `<button onclick="openCollection()">Коллекция</button>`)}
     <p class="muted foot">Цены ${CAT.venues.filter((v) => !v.br).length} алкомаркетов и ${CAT.venues.filter((v) => v.br).length} сетей Баку, ${when()}.<br>18+. Пейте в меру, за руль не садитесь.</p>`;
+  if (talk) replies();
 }
 const when = () => new Date(CAT.updated * 1000).toLocaleString("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
 
@@ -333,7 +348,7 @@ function productView(p) {
     <div class="btns"><button class="btn" onclick="toggleBar('${p.id}')">${inBar ? "Уже в баре" : "В мой бар"}</button><button class="btn ghost" onclick="toList('${p.id}')">${inList ? "В списке ✓" : "В список"}</button>
       <button class="btn ghost" onclick="toggleFav('${p.id}')">${fav ? "♥ В избранном" : "♡ В избранное"}</button><button class="btn ghost" onclick="openTasting('${p.id}')">Оценить</button></div>
     ${p.c >= 3 ? `<h3>Стоишь у полки? Проверь ценник</h3><div class="card"><div class="row"><input class="num" id="ask" type="number" inputmode="decimal" placeholder="₼" aria-label="Цена в магазине"><div class="grow verdict" id="verdict" style="margin:0"></div></div></div>` : ""}
-    <h3>История цены</h3><div class="card">${spark(p)}</div>
+    <h3>История цены</h3><div class="card">${priceVerdict(p)}${spark(p)}${wantHtml(p)}</div>
     <h3>Где купить</h3>${shopChips(p.o.length > 1)}<div class="card" id="shops">${shops.slice(0, 5).map(shop).join("") || `<span class="muted">${shopSort === "open" ? "Сейчас все эти магазины закрыты." : `В пределах ${NEAR} км нет.`}</span>`}${shops.length > 5 ? `<button class="btn ghost wide" id="all-shops">Ещё ${shops.length - 5}</button>` : ""}</div>
     <div id="snacks"></div>
     ${cheaperHtml(p)}
@@ -363,10 +378,10 @@ function spark(p) {
   const x0 = h[0][0], xs = h[h.length - 1][0] - x0 || 1, lo = Math.min(...h.map((a) => a[1])), hi = Math.max(...h.map((a) => a[1])), ys = hi - lo || 1;
   const pt = h.map(([x, y]) => [(x - x0) / xs * 300, 60 - (y - lo) / ys * 50]);
   let path = `M${pt[0]}`; for (let i = 1; i < pt.length; i++) path += `H${pt[i][0]}V${pt[i][1]}`;
-  return `<svg class="spark" viewBox="0 0 300 70" preserveAspectRatio="none"><path d="${path}" fill="none" stroke="#f4a63a" stroke-width="2.5" vector-effect="non-scaling-stroke"/></svg>
+  return `<svg class="spark" viewBox="0 0 300 70" preserveAspectRatio="none"><path d="${path}" fill="none" style="stroke:var(--accent)" stroke-width="2.5" vector-effect="non-scaling-stroke"/></svg>
     <div class="row between small muted"><span>${new Date(x0).toLocaleDateString("ru-RU")}</span><span>мин. ${azn(lo)} · макс. ${azn(hi)}</span><span>сегодня</span></div>`;
 }
-function toggleFav(id) { S.fav = S.fav.includes(id) ? S.fav.filter((x) => x !== id) : [id, ...S.fav]; save(); repaint(); }
+function toggleFav(id) { if (S.fav.includes(id)) delete S.want[id]; S.fav = S.fav.includes(id) ? S.fav.filter((x) => x !== id) : [id, ...S.fav]; save(); repaint(); }
 function toggleBar(id) {
   const p = BY.get(id), ex = S.bar.find((b) => b.pid === id);
   if (ex && ex.level !== "empty") return toast("Эта бутылка уже в баре");
@@ -481,7 +496,7 @@ function clearList() { const old = S.list; S.list = []; save(); repaint(); toast
 let P = { people: 8, hours: 4, rate: 1, tier: "mid", mix: { пиво: 40, вино: 30, крепкое: 30 } }, partyPick = [];
 function partyPlan() {
   const need = P.people * P.hours * P.rate, sum = Object.values(P.mix).reduce((a, b) => a + b, 0) || 1, out = [];
-  const src = { пиво: [["пиво"], 330, 1000, 5], вино: [["вино", "игристое"], 750, 750, 12.5], крепкое: [["водка", "виски", "джин", "ром", "текила"], 500, 1000, 40] };
+  const src = { пиво: [["пиво"], 330, 1000, 5], игристое: [["игристое"], 750, 750, 12], вино: [P.mix.игристое === undefined ? ["вино", "игристое"] : ["вино"], 750, 750, 12.5], крепкое: [["водка", "виски", "джин", "ром", "текила"], 500, 1000, 40] };
   for (const [k, pct] of Object.entries(P.mix)) {
     if (!pct) continue;
     const [types, lo, hi, abv] = src[k];
@@ -505,7 +520,7 @@ function openParty() {
       <h3>Бюджет</h3><div class="chips wrap">${[["low", "Попроще"], ["mid", "Средний"], ["top", "Подороже"]].map(([v, n]) => `<button class="chip ${P.tier === v ? "on" : ""}" onclick="P.tier='${v}';repaint()">${n}</button>`).join("")}</div>
       <div class="price"><div><span class="muted small">выйдет примерно</span><div class="big-n">${azn(Math.round(cost))}</div></div><div class="small muted" style="text-align:right">${azn(cost / P.people)} с человека<br>${fmt(need)} порций</div></div>
       ${out.map((x) => row(x.p, `<b class="big-n" style="font-size:20px">${x.n}</b>`, undefined, `${vol(x.p.v)} · ${azn(x.p.min)} · вместе ${azn(x.p.min * x.n)}`)).join("") || `<p class="muted">Выбери хоть что-нибудь.</p>`}
-      <p class="small muted">Порция — 10 г спирта. Считаю ${fmt(P.rate)} порции на человека в час. Бутылки: самые распространённые в своей цене, по реальным ценам. Воды бери минимум по литру на гостя.</p>
+      <p class="small muted">Порция — 10 г спирта. В час на человека считаю по ${fmt(P.rate)}. Бутылки: самые распространённые в своей цене, по реальным ценам. Воды бери минимум по литру на гостя.</p>
       <button class="btn wide" onclick="partyPick.forEach((x)=>toList(x.p.id,x.n,true));toast('Всё в списке');openList()">Всё в список покупок</button>`;
   });
 }
@@ -688,7 +703,7 @@ async function renderMe() {
   await ready;
   $("seg").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.s === seg));
   $("me").innerHTML = { diary: diaryView, count: countView, fav: favView }[seg]() + `<div class="hd"><h2>Данные</h2></div><p class="muted small">Всё хранится только на этом телефоне. Сохраняй копию перед сменой телефона или очисткой Chrome.</p>
-    <div class="muted small" style="margin:6px 0 8px">${S.bk ? "Последняя копия: " + dayOf(S.bk) + "." : "Копии ещё не было."} Для переезда на новый телефон: сохрани тут, восстанови там.</div><div class="btns"><button class="btn ghost" onclick="exportData()">Сохранить копию</button><label class="btn ghost tap">Восстановить<input type="file" accept="application/json,.json" hidden onchange="importData(this.files[0])"></label></div><button class="btn ghost wide" onclick="toggleMute()">Звуки: ${S.mute ? "выключены" : "включены"}</button>${nativeMe()}`;
+    <div class="muted small" style="margin:6px 0 8px">${S.bk ? "Последняя копия: " + dayOf(S.bk) + "." : "Копии ещё не было."} Для переезда на новый телефон: сохрани тут, восстанови там.</div><div class="btns"><button class="btn ghost" onclick="exportData()">Сохранить копию</button><label class="btn ghost tap">Восстановить<input type="file" accept="application/json,.json" hidden onchange="importData(this.files[0])"></label></div><button class="btn ghost wide" onclick="toggleMute()">Звуки: ${S.mute ? "выключены" : "включены"}</button><button class="btn ghost wide" onclick="openLook()">Оформление и цвета</button><button class="btn ghost wide" onclick="openWardrobe()">Гардероб Игоря</button>${nativeMe()}`;
   if ($("s-limit")) $("s-limit").onchange = () => { const v = parseFloat($("s-limit").value); S.limit = v > 0 ? v : null; save(); renderMe(); };
 }
 function favView() {
@@ -764,8 +779,11 @@ async function importData(file) {
   const cnt = [[d.bar, "бутылок"], [d.tastings, "записей в дневнике"], [d.own, "своих коктейлей"], [d.fav, "в избранном"]].filter(([x]) => x.length).map(([x, w]) => `${w}: ${x.length}`).join("\n");
   if (!confirm(`Заменить всё, что сейчас в приложении, данными из файла?\n\n${cnt || "Файл пустой"}`)) return;
   const before = JSON.stringify(S), put = (x) => { S = x; mergeOwn(); listenOrders(); relink(); showTab("bar"); };
-  S = { ...BLANK, ...Object.fromEntries(arr.map((k) => [k, d[k]])), limit: +d.limit || null, mute: !!d.mute, nt: S.nt, q: null, bk: Date.now() };
-  put(S); toast("Восстановил", () => put({ ...BLANK, ...JSON.parse(before) }));
+  S = { ...BLANK, ...Object.fromEntries(arr.map((k) => [k, d[k]])), limit: +d.limit || null, mute: !!d.mute, nt: S.nt, q: null, bk: Date.now(),
+    look: d.look && LOOKS[d.look.k] ? { k: d.look.k, a: HEX.test(d.look.a || "") ? d.look.a : null } : null, wear: OUTFITS[d.wear] ? d.wear : "auto",
+    want: Object.fromEntries(Object.entries(d.want && typeof d.want === "object" ? d.want : {}).filter(([k, v]) => safe(k) && v > 0).map(([k, v]) => [k, +v])) };
+  applyLook();
+  put(S); toast("Восстановил", () => { put({ ...BLANK, ...JSON.parse(before) }); applyLook(); });
 }
 
 // ---------- запуск ----------
@@ -778,6 +796,5 @@ async function route() {
 }
 window.addEventListener("hashchange", route);
 if (!NATIVE && "serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
-navigator.storage?.persist?.();
 history.replaceState(null, "");
 badge(); $("home").innerHTML = `<div class="skel" style="aspect-ratio:1.7;border-radius:28px"></div>`; renderHome(); route(); nativeStart();

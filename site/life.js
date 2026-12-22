@@ -235,7 +235,8 @@ function sound(kind) {
 }
 
 // ---------- ЖИВОЙ ИГОРЬ ----------
-function costume(d = new Date()) {
+const costume = () => (S.wear === "none" ? "" : WEAR[S.wear] ? S.wear : autoCostume());
+function autoCostume(d = new Date()) {
   const m = d.getMonth() + 1, day = d.getDate(), x = m * 100 + day;
   if (x >= 1215 || x <= 108) return "santa"; if (x >= 317 && x <= 325) return "papakha"; if (x >= 1029 && x <= 1101) return "pumpkin"; if (x === 214) return "love"; if (m >= 7 && m <= 8) return "straw";
   return d.getDay() >= 5 && d.getHours() >= 19 || d.getDay() === 6 ? "shades" : "";
