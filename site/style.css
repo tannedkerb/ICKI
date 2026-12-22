@@ -172,3 +172,15 @@ input[type="color"] { width: 56px; height: 44px; padding: 3px; flex: none; }
 .sb i { position: absolute; left: 0; right: 0; bottom: 1px; height: 3px; border-radius: 2px; background: linear-gradient(90deg, #2c2019 var(--l), #2c201933 var(--l)); }
 .rank { flex: none; width: 26px; text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; }
 .water { display: flex; align-items: center; gap: 8px; } .water button { width: 44px; height: 44px; border: 0; border-radius: 14px; background: var(--card2); color: var(--muted); display: grid; place-items: center; } .water button.on { background: var(--accent); color: var(--accent-ink); }
+
+/* Вино */
+.tile.wide { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; padding: 13px 18px; text-align: left; } .tile.wide .i { width: 30px; height: 30px; flex: none; } .tile.wide b { display: block; font-size: 15.5px; } .tile.wide small { font-size: 12.5px; color: var(--muted); }
+.wsay { margin: 0 0 10px; font-size: 15.5px; line-height: 1.4; } .wine .links { margin-top: 10px; }
+.wr { display: grid; grid-template-columns: 82px 1fr 92px; align-items: center; gap: 10px; font-size: 13px; padding: 3px 0; } .wr .track { margin: 0; } .wr span { color: var(--muted); } .wr b { font-weight: 600; text-align: right; }
+.lnk { background: none; border: 0; padding: 3px 0; color: var(--accent); text-align: left; font-weight: 600; }
+.wfacts > div { display: flex; justify-content: space-between; gap: 14px; padding: 4px 0; } .wfacts b { font-weight: 600; text-align: right; }
+.wdot { width: 14px; height: 14px; border-radius: 50%; background: var(--bub); flex: none; margin-left: 6px; } .wdot.red { background: var(--bad); }
+.wsl { display: block; padding: 3px 0; font-size: 14px; } .wsl input { display: block; }
+.wvs { display: grid; grid-template-columns: 1fr 76px 1fr; align-items: center; gap: 8px; text-align: center; font-size: 13.5px; } .wvs b:first-child { text-align: right; } .wvs b:last-child { text-align: left; } .wvs .track { margin: 2px 0 10px; } .wvs .flip .fill { margin-left: auto; }
+.wterm { display: grid; grid-template-columns: 38% 1fr; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--line); } .wterm:last-child { border-bottom: 0; } .wterm b { overflow-wrap: anywhere; }
+.wask { margin: 10px 0 12px; } .wask .btn { padding: 13px 14px; }

@@ -4,17 +4,19 @@ import unicodedata
 
 # 1) слова, которые прямо называют тип; 2) типы по категории магазина; 3) бренды и сорта
 _WORDS = [
+    ("коньяк", r"grappa|граппа"),  # раньше игристого: бывает граппа из просекко
     ("вермут", r"vermouth|vermut|вермут"),
     ("ликёр", r"liqueurs?|ликер|ликёр|lik[oö]r|nastoy\w*|настойк\w*|tincture|sambuca|самбука|limoncello|absinthe?|absin|абсент|amaretto|triple sec|schnapps"),
     ("раки", r"rak[iı]|ouzo"),
     ("игристое", r"champagne|шампанское|şampan|prosecco|proseco|cremant|spumante|lambrusco|sparkling|cava|(?<!barbera d')asti|brut(?!\s+ipa)|martini ros[eé] extra dry"),
-    ("виски", r"whiske?y|viskisi|виски|viski|bourbon|scotch|single malt"),
+    ("виски", r"whiske?y|viskisi|виски|viski|bourbon|scotch|single malt|kavalan|tamnavulin"),
     ("коньяк", r"cognac|коньяк|konyak|conyak|brandy|бренди|armagnac|calvados|grappa|граппа|chacha|чача"),
     ("текила", r"tequila|текила|mezcal|мескаль"),
     ("джин", r"gin|джин"),
     ("ром", r"rum|ром"),
     ("водка", r"vodka|водка|araq"),
     ("пиво", r"beer|пиво|piv[əae]|ale|lager|stout|porter|cider|сидр|weiss?bier|\w*bier|ipa"),
+    ("другое", r"sake|choya|umeshu|soju"),  # японское и корейское лежит в «винах»
     ("вино", r"wine|вино|şərab|sharab|sherab"),
 ]
 _CATS = [
@@ -58,8 +60,8 @@ SOFT = re.compile(r"\b(?:energy|cola|pepsi|sprite|fanta|fuse tea|red bull|water|
                   r"ice|lemon|syrup|tonic|soda|durex|lighter|бокал\w*|лёд|goblet|sukhari|grenki|crackers?|nuggets|fries|pizza|burger)\b", re.I)
 
 
-# посуда, детское «шампанское» и баллончики, которые магазины кладут к вину и пиву
-NOT_DRINK = re.compile(r"^plastic (?:cup|mug|glass)|\bspiegelau\b|\briedel\b|children|\bdetsk|детск|\buşaq|^nitro\b|per bag", re.I)
+# посуда, детское «шампанское», баллончики, освежители и вафли, которые магазины кладут к вину и пиву
+NOT_DRINK = re.compile(r"^plastic (?:cup|mug|glass)|\bspiegelau\b|\briedel\b|children|\bdetsk|детск|\buşaq|^nitro\b|per bag|\bglade\b|freshener|təravət|\bwaffles?\b|\btadim\b|assorted sherry", re.I)
 
 
 def drink_type(name: str, category: str) -> str | None:
@@ -75,8 +77,8 @@ def drink_type(name: str, category: str) -> str | None:
     if word and brand and word != brand and word in ("пиво", "вино") and cat == brand:
         return brand
     if word or cat or brand:
-        # бренд ликёра/вермута точнее категории «BAR»/«WHISKEY»; иначе магазин знает лучше
-        return word or (brand if brand in ("вермут", "ликёр") else None) or cat or brand
+        # бренд ликёра/вермута точнее категории «BAR»/«WHISKEY», коньячный дом точнее полки «WINE»; иначе магазин знает лучше
+        return word or (brand if brand in ("вермут", "ликёр") or (brand == "коньяк" and cat == "вино") else None) or cat or brand
     if SOFT.search(name):
         return None
     if ALC_CAT.search(category) and parse_volume(name):

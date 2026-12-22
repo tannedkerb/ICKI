@@ -216,7 +216,7 @@ function snackKey(p) {
 const wikiSum = new Map();
 const summary = (ref) => { if (!wikiSum.has(ref)) { const [l, t] = [ref.slice(0, 2), ref.slice(3)]; wikiSum.set(ref, getJson(`https://${l}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(t.replace(/ /g, "_"))}`).catch(() => { wikiSum.delete(ref); return {}; })); } return wikiSum.get(ref); };
 async function loadSnacks(p) {
-  const list = SNACKS[snackKey(p)], box = $("snacks"); if (!list || !box) return;
+  const list = wineInfo(p) ? null : SNACKS[snackKey(p)], box = $("snacks"); if (!list || !box) return; // вину советует wine.js
   box.innerHTML = `<h3>Чем закусить</h3><div class="card">${list.map(([n, why, src]) => `<div class="snack"><div class="thumb">${noimg}</div><div class="grow"><b>${esc(n)}</b>${why ? `<div class="small muted">${esc(why)}</div>` : ""}<a target="_blank" rel="noopener" href="https://${src.slice(0, 2)}.wikipedia.org/wiki/${encodeURIComponent(src.slice(3).replace(/ /g, "_"))}">Википедия${src[0] === "e" ? " (англ.)" : ""}</a></div></div>`).join("")}</div>`;
   list.forEach(async ([, , src, ph], i) => {
     const t = (await summary(ph || src)).thumbnail?.source; if (!t) return;

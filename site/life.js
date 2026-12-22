@@ -10,8 +10,8 @@ const KIND = {
   пиво: [["тёмное", /dark|dunkel|stout|guinness|porter|black/], ["пшеничное", /weiss|weizen|wheat|hoegaarden|white|blanc|weihen|hefe/]],
   игристое: [["просекко", /prosec/], ["шампанское", /champagne|moet|veuve|mumm|perignon/], ["асти", /asti/]],
 };
-const kindOf = (p) => { const n = norm(p.n); return (KIND[p.t] || []).find(([, rx]) => rx.test(n))?.[0] || ""; };
-const sweet = (p) => { const n = norm(p.n); return /semi ?sweet|полусл|yarim ?sirin/.test(n) ? "полусладкое" : /semi ?dry|полусух/.test(n) ? "полусухое" : /sweet|сладк/.test(n) ? "сладкое" : /brut|dry|сух|secco/.test(n) ? "сухое" : ""; };
+const kindOf = (p) => { const w = wineInfo(p); if (w && !w.fz) return ""; const n = norm(p.n); return (KIND[p.t] || []).find(([, rx]) => rx.test(n))?.[0] || ""; };
+const sweet = (p) => { const w = wineInfo(p); if (w) return w.sw === null ? "" : SWEET[w.sw]; const n = norm(p.n); return /semi ?sweet|полусл|yarim ?sirin/.test(n) ? "полусладкое" : /semi ?dry|полусух/.test(n) ? "полусухое" : /sweet|сладк/.test(n) ? "сладкое" : /brut|dry|сух|secco/.test(n) ? "сухое" : ""; };
 function cheaper(p) {
   if (!p.v || ["ликёр", "другое"].includes(p.t)) return []; // у ликёров вкус разный, замены по цифрам нет
   const k = kindOf(p), sw = sweet(p), name = norm(p.n), flavored = /flavou?r|honey|apple|lemon|orange|cherry|peach|raspberry|melon|lime|mint|pineapple|strawberr|caramel|pomegranate|mango|peppar|citron|fire|cinnamon|salted|vanill|passion|grapefruit|currant|kurant|berry|citrus|ice\b/;
@@ -23,7 +23,7 @@ function cheaper(p) {
     .sort((a, b) => Math.log(b.c) * 2 - Math.log(a.c) * 2 + (b.min - a.min) / p.min * 3)
     .filter((x) => !seen.has(x.g) && seen.add(x.g)).slice(0, 3);
 }
-const cheaperHtml = (p) => { const l = cheaper(p); return l.length ? `<h3>Похожее дешевле</h3>${l.map((x) => row(x, "", undefined, `<span class="good">на ${azn(p.min - x.min)} дешевле</span> · ${azn(x.min)} · ${x.c} ${plural(x.c, "магазин", "магазина", "магазинов")}`)).join("")}<p class="small muted">Совпадают тип${kindOf(p) ? ` (${kindOf(p)})` : ""}, объём${p.a ? " и крепость" : ""}. Вкус может отличаться.</p>` : ""; };
+const cheaperHtml = (p) => { if (wineInfo(p)) return wineCheaperHtml(p); const l = cheaper(p); return l.length ? `<h3>Похожее дешевле</h3>${l.map((x) => row(x, "", undefined, `<span class="good">на ${azn(p.min - x.min)} дешевле</span> · ${azn(x.min)} · ${x.c} ${plural(x.c, "магазин", "магазина", "магазинов")}`)).join("")}<p class="small muted">Совпадают тип${kindOf(p) ? ` (${kindOf(p)})` : ""}, объём${p.a ? " и крепость" : ""}. Вкус может отличаться.</p>` : ""; };
 
 // ---------- ОСТАТКИ В МЛ ----------
 const SHARE = { full: 1, half: 0.5, low: 0.15, empty: 0 };
@@ -57,7 +57,7 @@ function useUp(c, n) {
 function openBottle(id) {
   const b = S.bar.find((x) => x.id === id); if (!b) return;
   const v = b.v || 700;
-  openSheet(() => [`<h2>${esc(b.n)}</h2><p class="muted small">Сколько осталось? Когда жмёшь «Сделал» в рецепте, я списываю сам.${b.op ? ` Открыта ${dayOf(b.op)}.` : ""}</p><div class="sum" id="ml-n">${bottleMl(b)} мл</div>
+  openSheet(() => [`<h2>${esc(b.n)}</h2><p class="muted small">Сколько осталось? Когда жмёшь «Сделал» в рецепте, я списываю сам.${b.op ? ` Открыта ${dayOf(b.op)}.` : ""}</p>${wineBar(b)}<div class="sum" id="ml-n">${bottleMl(b)} мл</div>
     <input type="range" id="ml" min="0" max="${v}" step="${v > 500 ? 10 : 5}" value="${bottleMl(b)}" aria-label="Остаток"><div class="btns">${b.pid && BY.get(b.pid) ? `<button class="btn ghost" onclick="openProduct('${b.pid}')">Цены</button>` : "<span></span>"}<button class="btn" id="ml-ok">Сохранить</button></div>`, () => {
     $("ml").oninput = () => { $("ml-n").textContent = `${$("ml").value} мл`; };
     $("ml-ok").onclick = () => { setMl(b, +$("ml").value); save(); back(); };
@@ -161,7 +161,7 @@ function tasteModel() {
   return { avg, W, tried: new Set(T.map((t) => BY.get(t.pid)?.g).filter(Boolean)), names: new Set(T.map((t) => norm(t.n))) };
 }
 function feats(p) {
-  const f = ["t:" + p.t]; if (p.wc) f.push("wc:" + p.t + p.wc); if (p.cc === "AZ") f.push("az:" + p.t); const k = kindOf(p), s = sweet(p); if (k) f.push("k:" + p.t + k); if (s) f.push("s:" + p.t + s);
+  const f = ["t:" + p.t]; if (p.wc) f.push("wc:" + p.t + p.wc); if (p.cc === "AZ") f.push("az:" + p.t); const k = kindOf(p), s = sweet(p), w = wineInfo(p); if (w) { for (const g of w.g) if (hasGrape(w, g)) f.push("g:" + g); if (w.sure && w.cty && w.cty !== "Азербайджан") f.push("c:" + w.cty); } if (k) f.push("k:" + p.t + k); if (s) f.push("s:" + p.t + s);
   const b = norm(p.n).split(" ")[0]; if (b.length > 3) f.push("b:" + b); return f;
 }
 function tasteList(n = 12) {
@@ -171,9 +171,9 @@ function tasteList(n = 12) {
     .map((p) => { let s = 0, why = null, top = 0.1; for (const k of feats(p)) { const w = M.W.get(k); if (!w) continue; const x = w[0] / (w[1] + 2); s += x; const y = k[0] === "t" ? x * 0.35 : x; if (y > top) { top = y; why = k; } } return { p, s: s + Math.log(p.c) * 0.04, why }; })
     .filter((x) => x.why).sort((a, b) => b.s - a.s).filter((x) => !seen.has(x.p.g) && seen.add(x.p.g)).slice(0, n);
 }
-const whyText = (k) => ({ t: (v) => v, wc: (v) => v.replace(/^(вино|игристое)/, "$1 "), az: (v) => `${v} из Азербайджана`, k: (v) => TYPES.reduce((a, t) => (v.startsWith(t) ? `${t}, ${v.slice(t.length)}` : a), v), s: (v) => TYPES.reduce((a, t) => (v.startsWith(t) ? `${t}, ${v.slice(t.length)}` : a), v), b: (v) => cap(v) })[k.split(":")[0]](k.slice(k.indexOf(":") + 1));
+const whyText = (k) => ({ t: (v) => v, wc: (v) => v.replace(/^(вино|игристое)/, "$1 "), az: (v) => `${v} из Азербайджана`, k: (v) => TYPES.reduce((a, t) => (v.startsWith(t) ? `${t}, ${v.slice(t.length)}` : a), v), s: (v) => TYPES.reduce((a, t) => (v.startsWith(t) ? `${t}, ${v.slice(t.length)}` : a), v), b: (v) => cap(v), g: (v) => GRAPE[v].n, c: (v) => v })[k.split(":")[0]](k.slice(k.indexOf(":") + 1));
 function openTaste() {
-  openSheet(() => { const l = tasteList(20); return `<h2>По твоему вкусу</h2><p class="muted small">Сравниваю каталог с твоими оценками: тип, цвет, сладость, марка, страна. То, что уже оценил, не предлагаю.</p>${l.map(({ p, why }) => row(p, "", undefined, `${[vol(p.v), "от " + azn(p.min)].filter(Boolean).join(" · ")}<br><span class="good">нравится: ${esc(whyText(why))}</span>`)).join("") || `<div class="empty">${ic("me")}Оцени хотя бы три напитка в дневнике, и среди них тот, что понравился.</div>`}`; });
+  openSheet(() => { const l = tasteList(20); return `<h2>По твоему вкусу</h2><p class="muted small">Сравниваю каталог с твоими оценками: тип, цвет, сладость, сорт, марка, страна. То, что уже оценил, не предлагаю.</p>${l.map(({ p, why }) => row(p, "", undefined, `${[vol(p.v), "от " + azn(p.min)].filter(Boolean).join(" · ")}<br><span class="good">нравится: ${esc(whyText(why))}</span>`)).join("") || `<div class="empty">${ic("me")}Оцени хотя бы три напитка в дневнике, и среди них тот, что понравился.</div>`}`; });
 }
 
 // ---------- КОЛЛЕКЦИЯ МЕСТНОГО ----------
@@ -182,7 +182,7 @@ const AT = "https://azerbaijan.travel/wineries-main-page/";
 const BRANDS_AZ = [
   ["Savalan", /\bsavalan\b/, "Габала", 40.85, 47.75, "https://www.nationalgeographic.com/travel/article/paid-content-best-vineyards-in-azerbaijan"],
   ["Chabiant", /\b(chabiant|cabiant|cabian)\b/, "Исмаиллы", 40.79, 48.15, "https://www.lonelyplanet.com/points-of-interest/chabiant-winery/1627400"],
-  ["Meysari", /\b(me[iy]s[ae]ri|maysari)\b/, "Шемаха", 40.63, 48.6, AT + "meysari-winery"],
+  ["Meysari", /\bm[ae][iy]s[ae]r[iy]\b/, "Шемаха", 40.63, 48.6, AT + "meysari-winery"],
   ["Гёйгёль", /\b(goygol|goy gol|1860)\b/, "Гёйгёль", 40.59, 46.33, "https://en.wikipedia.org/wiki/Azerbaijani_wine"],
   ["Tovuz Baltiya", /\btovuz\b/, "Товуз", 40.99, 45.63, AT + "tovuz-baltiya-winery"],
   ["Absheron Sharab", /\babs?heron\b|\babseron\b/, "Апшерон", 40.49, 49.77, AT + "absheron-sharab-winery"],

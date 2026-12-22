@@ -23,7 +23,7 @@ SITE_DATA = config.ROOT / "site" / "data"
 COCKTAILS_CACHE = config.ROOT / "data" / "cocktails_raw.json"
 
 # сначала цвет словом, потом по сорту и месту; слово целое или с начала: в «Qarabağ» нет «ağ», а каберне-совиньон красный
-WINE_COLORS = [("розовое", re.compile(r"\b(ros[eé](?! (du pin|pauillac|figeac|st|saint))|rosato|rosado|blush|pink|çəhrayı|[cç][eə]hray[iı]|chehrayi)\b|розов", re.I)),
+WINE_COLORS = [("розовое", re.compile(r"\b(ros[eé](?! (du pin|pauillac|figeac|st|saint))|rosato|rosado|chiaretto|cerasuolo d.?abruzzo|blush|pink|çəhrayı|[cç][eə]hray[iı]|chehrayi)\b|розов", re.I)),
                ("красное", re.compile(r"\bred,? (dry|semi|sweet|sour|wine|table)", re.I)),  # «Cheval Blanc … red dry»
                ("белое", re.compile(r"\b(whites?|wei(ss|ß)|(?<!cheval )blancs?|blanca|blanco|bianc[oa]|branco|ağ|agh?)\b|\bбел(ое|ый)", re.I)),
                ("красное", re.compile(r"\b(reds?|rouge|ross[oa]|tint[oa]|q[iı]rm[iı]z[iı]|noir|nuar|nero)\b|красн", re.I)),

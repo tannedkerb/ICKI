@@ -250,9 +250,9 @@ function notesPlan(now = Date.now()) {
   }
   if (S.wr !== true) return out;
   const g = ig(), pick = (l, i) => l[(new Date(now).getDate() + i) % l.length], bar = S.bar.filter((b) => b.level !== "empty"), can = COCK.length ? COCK.filter(canMake).length : 0;
-  for (const b of bar) { // открытое вино живёт три-пять дней, игристое пару
-    if (!b.op || (b.t !== "вино" && b.t !== "игристое") || /\b(port|porto|sherry|madeira|marsala)\b|портвейн|херес/.test(norm(b.n))) continue;
-    if (b.t === "вино") add("op" + b.id, atHour(b.op + 2 * 864e5, 18), "Вино ждёт", `«${b.n}» открыто третий день. Допить или в соус, дольше оно не проживёт.`, "b=" + b.id);
+  for (const b of bar) { // сколько живёт открытое, знает wine.js: игристое пару дней, плотное красное три, лёгкое белое пять, креплёное до месяца
+    const w = b.op ? wineInfo(BY.get(b.pid) || b) : null; if (!w) continue; const n = serve(w).days;
+    if (!w.fz) add("op" + b.id, atHour(b.op + (n - 1) * 864e5, 18), "Вино ждёт", n > 9 ? `«${b.n}» открыто почти месяц. Креплёное терпеливое, но не вечное.` : `«${b.n}» открыто ${n > 4 ? "пятый" : "третий"} день. Допить или в соус, дольше оно не проживёт.`, "b=" + b.id);
     else add("op" + b.id, atHour(b.op + 864e5, 18), "Пузырьки уходят", `«${b.n}» открыто со вчера. Долго они не живут.`, "b=" + b.id);
   }
   const eve = S.drinks.filter((d) => d.at > atHour(now - 5 * 36e5, 16)).reduce((a, d) => a + d.u, 0), h = new Date(now).getHours();

@@ -45,7 +45,7 @@ function toast(t, undo) {
 let CAT = { products: [], venues: [], updated: 0 }, BY = new Map(), COCK = [], failed = false;
 const getJson = (u) => fetch(u).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
 const okCat = (d) => { if (!Array.isArray(d?.products) || !d.products.length) throw new Error("пусто"); return d; };
-function setCat(c) { CAT = c; BY = new Map(c.products.map((p) => [p.id, p])); relink(); widgetSync(); }
+function setCat(c) { CAT = c; BY = new Map(c.products.map((p) => [p.id, p])); relink(); widgetSync(); wineWarm(); }
 // Сначала показываем то, что уже есть в телефоне, свежие цены подставляем, когда скачаются
 const quick = (u) => (NATIVE ? nativeQuick(u) : caches.match(u, { ignoreSearch: true }).then((r) => r.json()).catch(() => null));
 const ready = Promise.all([quick("data/catalog.json"), quick("data/cocktails.json")]).then(async ([c, k]) => {
@@ -100,8 +100,8 @@ const norm = (s) => String(s).toLowerCase().replace(/ё/g, "е").replace(/ı/g, 
 function queryMatcher(q) {
   const words = norm(q.replace(/(\d)\s+(l|ml|л|мл)(?![a-zа-яё])/gi, "$1$2")).split(" ").filter(Boolean).map((w) => ({ w, alt: [w, ALIAS[w], /[а-я]/.test(w) && w.length > 2 ? translit(w) : null].filter(Boolean) }));
   return (p) => {
-    const hay = p._h || (p._h = " " + norm(`${p.n} ${p.t} ${p.wc || ""} ${p.cc === "AZ" ? "азербайджан azerbaijan" : ""} ${p.v ? `${p.v}ml ${p.v}мл ${p.v / 1000}l ${p.v / 1000}л` : ""}`));
-    return words.every(({ w, alt }) => alt.some((a) => (a.length < 4 ? hay.includes(" " + a) : hay.includes(a))) || (w.length > 3 && p.t.startsWith(w.slice(0, -1)) && Math.abs(p.t.length - w.length) < 2));
+    const hay = p._h || (p._h = " " + norm(`${p.n} ${p.t} ${p.wc || ""} ${wineWords(p)} ${p.cc === "AZ" ? "азербайджан azerbaijan" : ""} ${p.v ? `${p.v}ml ${p.v}мл ${p.v / 1000}l ${p.v / 1000}л` : ""}`));
+    return words.every(({ w, alt }) => alt.some((a) => (a.length < 4 || /^(сух|сладк|turs|sirin)/.test(a) ? hay.includes(" " + a) : hay.includes(a))) || (w.length > 3 && p.t.startsWith(w.slice(0, -1)) && Math.abs(p.t.length - w.length) < 2));
   };
 }
 function dist(a, b, max) { // расстояние Левенштейна с отсечкой
@@ -243,7 +243,7 @@ async function renderHome(keep) { // keep: цены обновились, а И�
   const can = S.bar.some((b) => b.level !== "empty") ? COCK.filter(canMake).sort((a, b) => classic(b) - classic(a)).slice(0, 12) : [];
   $("home").innerHTML = `
     <div class="igor talk" id="igor">${snow()}${shelf()}<button class="say" onclick="poke()">${man(lastNight() ? WATER_SVG : "")}<div class="bubble" id="bubble">${esc(hello)}</div><div class="tip">Нажми, поговорим</div></button></div><div class="chips" id="replies"></div>${coldCard()}${morningCard()}${nyCard()}${writeCard()}${nativeCards()}${backupCard()}
-    <div class="tiles">${[["openRoulette", "dice", "Рулетка"], ["openParty", "party", "Вечеринка"], ["openScan", "scan", "Сканер"], ["openBudget", "wallet", "Бюджет"], ["openGift", "gift", "Подарок"], ["openShops", "shop", "Магазины"], ["openGuests", "qr", "Гостям"], ["openList", "cart", "Список"], ["openFreezer", "cold", "Морозилка"]].map(([f, i, n]) => `<button class="tile" onclick="${f}()">${ic(i)}${n}</button>`).join("")}</div>
+    <div class="tiles"><button class="tile wide" onclick="openWine()">${ic("wine")}<span><b>Вино</b><small>К ужину, по вкусу, сорта и этикетки</small></span></button>${[["openRoulette", "dice", "Рулетка"], ["openParty", "party", "Вечеринка"], ["openScan", "scan", "Сканер"], ["openBudget", "wallet", "Бюджет"], ["openGift", "gift", "Подарок"], ["openShops", "shop", "Магазины"], ["openGuests", "qr", "Гостям"], ["openList", "cart", "Список"], ["openFreezer", "cold", "Морозилка"]].map(([f, i, n]) => `<button class="tile" onclick="${f}()">${ic(i)}${n}</button>`).join("")}</div>
     ${rail("Подешевело", drops)}
     ${can.length ? `<div class="hd"><h2>Из твоего бара</h2><button onclick="cMode='can';showTab('cocktails')">Все</button></div><div class="rail">${can.map((c) => cocktailCard(c)).join("")}</div>` : ""}
     ${rail("Настоящие скидки", real, `<button onclick="F={...F0,sort:'deal'};showTab('catalog')">Все</button>`)}
@@ -258,12 +258,12 @@ async function renderHome(keep) { // keep: цены обновились, а И�
 const when = () => new Date(CAT.updated * 1000).toLocaleString("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
 
 // ---------- КАТАЛОГ ----------
-const F0 = { type: "", sort: "pop", min: "", max: "", wc: "", size: "", az: false, near: false, open: false };
+const F0 = { type: "", sort: "pop", min: "", max: "", wc: "", sw: "", gr: "", pl: "", ct: "", size: "", az: false, near: false, open: false };
 let F = { ...F0 }, page = 1, shown = [];
 const PAGE = 24;
 const SORTS = { pop: "Популярные", cheap: "Дешевле", exp: "Дороже", liter: "Дешевле за литр", deal: "Скидки", drop: "Подешевели", gap: "Большая разница цен" };
 const SIZES = { mini: ["до 0,25 л", 0, 250], small: ["0,25–0,5 л", 251, 500], std: ["0,5–0,75 л", 501, 750], big: ["больше 0,75 л", 751, 1e5] };
-$("types").onclick = (e) => { const b = e.target.closest(".chip"); if (b) { F.type = b.dataset.t; if (F.type !== "вино") F.wc = ""; renderCatalog(); } };
+$("types").onclick = (e) => { const b = e.target.closest(".chip"); if (b) { F.type = b.dataset.t; if (F.type !== "вино") F.wc = ""; if (F.type && F.type !== "вино" && F.type !== "игристое") F.sw = F.gr = F.pl = F.ct = ""; renderCatalog(); } };
 $("active").onclick = (e) => { const b = e.target.closest(".chip"); if (b) { if (b.dataset.k === "price") F.min = F.max = ""; else F[b.dataset.k] = F0[b.dataset.k]; renderCatalog(); } };
 let qT; $("q").oninput = () => { clearTimeout(qT); qT = setTimeout(renderCatalog, 160); };
 $("scan-btn").onclick = () => openScan(); $("filter-btn").onclick = openFilters; $("list-btn").onclick = openList; $("orders-btn").onclick = openOrders;
@@ -274,6 +274,7 @@ function applyFilters(list) {
   if (okShops) list = list.filter(offer);
   if (F.type) list = list.filter((p) => p.t === F.type);
   if (F.wc) list = list.filter((p) => p.wc === F.wc);
+  if (F.sw || F.gr || F.pl || F.ct) list = list.filter(wineMatch);
   if (F.az) list = list.filter((p) => p.cc === "AZ");
   if (F.min !== "") list = list.filter((p) => price(p) >= +F.min);
   if (F.max !== "") list = list.filter((p) => price(p) <= +F.max);
@@ -291,7 +292,7 @@ async function renderCatalog() {
   $("types").innerHTML = [["", "Все"], ...TYPES.map((t) => [t, cap(t)])].map(([t, n]) => `<button class="chip ${F.type === t ? "on" : ""}" data-t="${t}">${n}</button>`).join("");
   const act = [];
   if (F.sort !== "pop") act.push(["sort", SORTS[F.sort]]);
-  if (F.wc) act.push(["wc", cap(F.wc)]); if (F.size) act.push(["size", SIZES[F.size][0]]); if (F.az) act.push(["az", "Местное"]);
+  if (F.wc) act.push(["wc", cap(F.wc)]); if (F.gr) act.push(["gr", GRAPE[F.gr].n]); if (F.pl) act.push(["pl", PLACE[F.pl].n]); if (F.sw) act.push(["sw", cap(SWEET[+F.sw])]); if (F.ct) act.push(["ct", F.ct]); if (F.size) act.push(["size", SIZES[F.size][0]]); if (F.az) act.push(["az", "Местное"]);
   if (F.near) act.push(["near", `До ${NEAR} км`]); if (F.open) act.push(["open", "Открыто"]);
   if (F.min !== "" || F.max !== "") act.push(["price", `${F.min || 0}–${F.max || "∞"} ₼`]);
   $("active").innerHTML = act.map(([k, n]) => `<button class="chip on" data-k="${k}">${esc(n)} ×</button>`).join("");
@@ -306,7 +307,7 @@ async function renderCatalog() {
   shown = applyFilters(list); page = 1;
   $("count").textContent = `${note}${shown.length.toLocaleString("ru-RU")} ${plural(shown.length, "товар", "товара", "товаров")}`;
   $("grid").innerHTML = shown.slice(0, PAGE).map(productCard).join("") || `<div class="empty">${ic("search")}${F.sort === "drop" ? "Пока ничего не подешевело. История цен копится с 3 декабря 2026." : "Ничего не нашлось."}<br>
-    <button class="btn ghost" style="margin-top:14px" onclick="F={...F0};renderCatalog()">Сбросить фильтры</button></div>`;
+    ${q && wineTalk(q) ? `<button class="btn" style="margin-top:14px" onclick="askWine($('q').value)">Спросить Игоря про вино</button><br>` : ""}<button class="btn ghost" style="margin-top:14px" onclick="F={...F0};renderCatalog()">Сбросить фильтры</button></div>`;
   $("updated").textContent = `Обновлено ${when()}. Сомнительные цены убраны.`;
 }
 function openFilters() {
@@ -315,7 +316,7 @@ function openFilters() {
     return `<h2>Фильтры</h2><h3>Сначала</h3>${ch("sort", Object.entries(SORTS))}
       <h3>Цена, ₼</h3><div class="two"><input type="number" inputmode="decimal" placeholder="от" value="${esc(F.min)}" onchange="F.min=this.value"><input type="number" inputmode="decimal" placeholder="до" value="${esc(F.max)}" onchange="F.max=this.value"></div>
       <h3>Объём</h3>${ch("size", [["", "Любой"], ...Object.entries(SIZES).map(([k, v]) => [k, v[0]])])}
-      ${!F.type || F.type === "вино" ? `<h3>Вино</h3>${ch("wc", [["", "Любое"], ["красное", "Красное"], ["белое", "Белое"], ["розовое", "Розовое"]])}` : ""}
+      ${!F.type || F.type === "вино" ? `<h3>Вино</h3>${ch("wc", [["", "Любое"], ["красное", "Красное"], ["белое", "Белое"], ["розовое", "Розовое"]])}` : ""}${!F.type || F.type === "вино" || F.type === "игристое" ? wineFilters(ch) : ""}
       <h3>Магазины</h3><div class="chips wrap"><button class="chip ${F.near ? "on" : ""}" onclick="askNear()">Рядом, до ${NEAR} км</button><button class="chip ${F.open ? "on" : ""}" onclick="F.open=!F.open;repaint()">Открыто сейчас</button></div>
       <h3>Откуда</h3><div class="chips wrap"><button class="chip ${F.az ? "on" : ""}" onclick="F.az=!F.az;repaint()">Азербайджан</button></div>
       <div class="btns"><button class="btn ghost" onclick="F={...F0};repaint()">Сбросить</button><button class="btn" onclick="closeAll()">Показать</button></div>`;
@@ -335,15 +336,15 @@ function productView(p) {
   const sizes = p.g ? CAT.products.filter((x) => x.g === p.g && x.id !== p.id && x.v).sort((a, b) => a.v - b.v) : [];
   const deals = d ? (d.real === false ? `<p class="small muted">Скидка ${d.pct}% есть, но в среднем у других магазинов ${azn(restAvg(p))}. Особой выгоды нет.</p>`
     : d.real ? `<p class="small good">Скидка настоящая: у остальных в среднем ${azn(restAvg(p))}.</p>` : `<p class="small muted">Скидка ${d.pct}%. Сравнить не с чем: мало магазинов.</p>`) : "";
-  const shops = sortShops(p.o);
+  const shops = sortShops(p.o), w = wineInfo(p);
   const html = `<div class="hero">${pic(p.img, 800)}</div>
-    <h2>${esc(p.n)}</h2><div class="muted">${[cap(p.t) + (p.wc ? " " + p.wc : ""), vol(p.v), p.a ? fmt(p.a) + "%" : "", p.cc === "AZ" ? "Азербайджан" : ""].filter(Boolean).join(" · ")}</div>
+    <h2>${esc(p.n)}</h2><div class="muted">${[cap(p.t) + (p.wc ? " " + p.wc : "") + (w && w.sw !== null && w.how !== "guess" ? " " + (w.fz && w.bub ? w.bub[2] : SWEET[w.sw]) : ""), vol(p.v), p.a ? fmt(p.a) + "%" : "", p.cc === "AZ" ? "Азербайджан" : w?.sure ? w.cty : ""].filter(Boolean).join(" · ")}</div>
     <div class="price"><div><span class="muted small">${p.c > 1 ? "дешевле всего" : "цена"}</span><div class="big-n">${azn(p.min)}</div></div>
       <div class="small muted" style="text-align:right">${p.c > 1 ? `в среднем ${azn(p.avg)}<br>` : ""}${p.v ? azn(p.min / p.v * 1000) + " за литр" : ""}</div></div>${deals}
     ${p.c > 1 && p.max > p.min ? `<div class="range" id="range">${p.o.map((o) => `<i style="left:${(o[1] - p.min) / span * 100}%"></i>`).join("")}<span style="left:0">${fmt(p.min)}</span><span style="right:0">${fmt(p.max)} ₼</span></div>` : ""}
     <div class="btns"><button class="btn" onclick="toggleBar('${p.id}')">${inBar ? "Уже в баре" : "В мой бар"}</button><button class="btn ghost" onclick="toList('${p.id}')">${inList ? "В списке ✓" : "В список"}</button>
       <button class="btn ghost" onclick="toggleFav('${p.id}')">${fav ? "♥ В избранном" : "♡ В избранное"}</button><button class="btn ghost" onclick="openTasting('${p.id}')">Оценить</button></div>
-    ${p.c >= 3 ? `<h3>Стоишь у полки? Проверь ценник</h3><div class="card"><div class="row"><input class="num" id="ask" type="number" inputmode="decimal" placeholder="₼" aria-label="Цена в магазине"><div class="grow verdict" id="verdict" style="margin:0"></div></div></div>` : ""}
+    ${wineBlock(p, w)}${p.c >= 3 ? `<h3>Стоишь у полки? Проверь ценник</h3><div class="card"><div class="row"><input class="num" id="ask" type="number" inputmode="decimal" placeholder="₼" aria-label="Цена в магазине"><div class="grow verdict" id="verdict" style="margin:0"></div></div></div>` : ""}
     <h3>История цены</h3><div class="card">${priceVerdict(p)}${spark(p)}${wantHtml(p)}</div>
     <h3>Где купить</h3>${shopChips(p.o.length > 1)}<div class="card" id="shops">${shops.slice(0, 5).map(shop).join("") || `<span class="muted">${shopSort === "open" ? "Сейчас все эти магазины закрыты." : `В пределах ${NEAR} км нет.`}</span>`}${shops.length > 5 ? `<button class="btn ghost wide" id="all-shops">Ещё ${shops.length - 5}</button>` : ""}</div>
     <div id="snacks"></div>
