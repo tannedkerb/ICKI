@@ -61,7 +61,7 @@ SOFT = re.compile(r"\b(?:energy|cola|pepsi|sprite|fanta|fuse tea|red bull|water|
 
 
 # посуда, детское «шампанское», баллончики, освежители и вафли, которые магазины кладут к вину и пиву
-NOT_DRINK = re.compile(r"^plastic (?:cup|mug|glass)|\bspiegelau\b|\briedel\b|children|\bdetsk|детск|\buşaq|^nitro\b|per bag|\bglade\b|freshener|təravət|\bwaffles?\b|\btadim\b|assorted sherry", re.I)
+NOT_DRINK = re.compile(r"^plastic (?:cup|mug|glass)|\bspiegelau\b|\briedel\b|children|\bdetsk|детск|\buşaq|^nitro\b|per bag|\bglade\b|freshener|təravətləndirici|\bwaffles?\b|\btadim\b|assorted sherry", re.I)
 
 
 def drink_type(name: str, category: str) -> str | None:
