@@ -5,9 +5,11 @@ const SHELL = "shell-v0", DATA = "data-v3", IMGS = "imgs-v2", FONTS = "fonts-v1"
 const FILES = ["./", "index.html", "style.css", "app.js", "more.js", "life.js", "native.js", "look.js", "talk.js", "qr.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png"];
 const DATA_FILES = ["data/catalog.json", "data/cocktails.json"];
 
+// addAll падает, если запись уже есть, поэтому кладём по одной; цены качаем, только когда их ещё нет
+async function load(c, f) { const r = await fetch(new Request(f, { cache: "reload" })); if (!r.ok) throw new Error(f + " " + r.status); await c.put(f, r); }
 self.addEventListener("install", (e) => e.waitUntil(Promise.all([
-  caches.open(SHELL).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: "reload" })))),
-  caches.open(DATA).then((c) => c.addAll(DATA_FILES)),
+  caches.open(SHELL).then((c) => Promise.all(FILES.map((f) => load(c, f)))),
+  caches.open(DATA).then((c) => Promise.all(DATA_FILES.map(async (f) => (await c.match(f)) || load(c, f)))),
 ]).then(() => self.skipWaiting())));
 self.addEventListener("activate", (e) => {
   const keep = [SHELL, DATA, IMGS, FONTS];
