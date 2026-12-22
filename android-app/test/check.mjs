@@ -32,7 +32,7 @@ await check("подешевело", async () => {
 sh("adb shell cmd statusbar expand-notifications"); await nap(2000); shot("note"); sh("adb shell cmd statusbar collapse"); await nap(800);
 await check("открытие из уведомления", async () => {
   const p = await js("return CAT.products[1].id"); sh("adb shell input keyevent HOME"); await nap(1500);
-  sh(`adb shell am start -n az.igor.bar/.MainActivity --es p ${p}`); await nap(4000); shot("product");
+  sh(`adb shell am start -n az.igor.bar/.MainActivity --es open p=${p}`); await nap(4000); shot("product");
   return js("return document.getElementById('sheet').classList.contains('on') && document.getElementById('sheet').innerText.includes(CAT.products[1].n)");
 });
 await check("кнопка назад", async () => { sh("adb shell input keyevent BACK"); await nap(1500); return js("return !document.getElementById('sheet').classList.contains('on')"); });
@@ -42,6 +42,17 @@ await check("желаемая цена", async () => {
   for (let i = 0; i < 15; i++) { await nap(2000); if (/Дождались/.test(sh("adb shell dumpsys notification --noredact"))) return true; }
   return false;
 });
+await check("Игорь пишет первым", async () => {
+  await js("const t = Date.now(); await native('notes', { json: JSON.stringify([{ id: 't1', at: t + 9000, title: 'Доставай из морозилки!', text: 'Проверка', open: 'cold', ch: 'cold' }, { id: 't2', at: t + 864e5, title: 'Завтра', text: 'Рано', open: 'home', ch: 'igor' }]) });");
+  const alarm = sh("adb shell dumpsys alarm | grep -m4 -A2 'az.igor.bar' || true"); sh("adb shell input keyevent HOME");
+  for (let i = 0; i < 12; i++) {
+    await nap(2000); const d = sh("adb shell dumpsys notification --noredact"); if (!/Доставай из морозилки/.test(d)) continue;
+    const x = sh("adb shell run-as az.igor.bar cat shared_prefs/igor.xml"); shot("cold"); return [!/Завтра/.test(d) && /t2/.test(x) && !/t1/.test(x), (i + 1) * 2, alarm.slice(0, 200)];
+  }
+  return [false, alarm.slice(0, 400)];
+});
+await check("открытие морозилки из уведомления", async () => { sh("adb shell am start -n az.igor.bar/.MainActivity --es open cold"); await nap(4000); shot("freezer"); return js("return document.getElementById('sheet').innerText.includes('Морозилка')"); });
+await check("список на две недели", async () => js("S.wr = true; S.frz = [{ id: 'z', n: 'Пиво', risk: 1, at: Date.now(), end: Date.now() + 6e5 }]; const l = notesPlan(); S.frz = []; closeAll(); return [l.length > 3 && l.every((n) => n.title && n.text && n.at > Date.now()) && l.filter((n) => n.ch === 'igor').every((n) => { const h = new Date(n.at).getHours(); return h >= 10 && h < 23; }), l.map((n) => n.id)]"));
 await check("цвет полос", () => js("await native('paint', { bg: '#0d1210', light: false }); return true"));
 await check("виджет", async () => {
   await js("widgetSync(); await new Promise(r=>setTimeout(r,800))");

@@ -57,10 +57,10 @@ public class PriceWorker extends Worker {
                 double want = w.optDouble("want", 0);
                 String id = p.getString("id");
                 if (want > 0) { // ждём конкретную цену, мелочи не пишем
-                    if (now <= want && was > want) Notes.show(c, "prices", "Цены избранного", id.hashCode(), "Дождались: " + p.getString("n"), "Теперь от " + money(now) + ", а ждали " + money(want) + ".", id);
+                    if (now <= want && was > want) Notes.show(c, "prices", "Цены избранного", id.hashCode(), "Дождались: " + p.getString("n"), "Теперь от " + money(now) + ", а ждали " + money(want) + ".", "p=" + id);
                 } else if (now < was * 0.97) {
                     Notes.show(c, "prices", "Цены избранного", id.hashCode(), p.getString("n") + " дешевле",
-                        "Было от " + money(was) + ", теперь от " + money(now) + ".", id);
+                        "Было от " + money(was) + ", теперь от " + money(now) + ".", "p=" + id);
                 }
                 w.put("min", now);
             }

@@ -148,8 +148,90 @@ def merge(groups: dict[tuple, dict]) -> list[dict]:
         for i, c in enumerate(cluster):
             if len(c["old"]) > 1 and i == 0:
                 c["key"] = "~" + b[0] + " " + b[1]  # ключ не зависит от того, у кого сколько магазинов сегодня
+            c["b"] = b
             out.append(c)
-    return out
+    return by_barcode(out)
+
+
+# ---------- склейка по штрихкоду ----------
+# слова, которые отличают один напиток бренда от другого; в одной группе — одно и то же
+_KINDS = {w: g.split()[0] for g in (
+    "silver blanco plata blanca", "gold oro golden", "reposado", "anejo", "cristalino", "black nero negro noir", "red", "white blanc bianco", "rose pink", "green", "blue",
+    "platinum", "dry secco", "semidry", "semisweet", "sweet", "brut", "honey", "apple", "cinnamon fire", "lemon citron limon", "lime", "orange", "cherry", "raspberry", "strawberry",
+    "peach", "melon", "watermelon", "mint", "vanilla", "coffee", "chocolate", "coconut", "mango", "passion", "grapefruit", "pomegranate nar", "blackberry", "blueberry", "cranberry",
+    "blackcurrant kurant currant", "pear", "plum", "ginger", "pepper peppar", "vsop", "xo", "light", "dark", "unfiltered", "organic", "giftset", "spiced", "smoked smoky", "double",
+    "merlot", "cabernet", "saperavi", "chardonnay", "sauvignon", "rkatsiteli", "madrasa matrasa", "shiraz syrah", "malbec", "pinot", "riesling", "muscat moscato", "can", "strong krepkoe krepkiy hard",
+) for w in g.split()}
+BARCODE_RATIO = 1.35  # с одним кодом, но с такой разницей цен: магазин приклеил чужой код
+
+
+def _kinds(c: dict) -> set[str]:
+    return {_KINDS.get(w) or w for w in c["b"][1].split() if w in _KINDS or re.fullmatch(r"\d{1,2}(?:y|star)", w)}
+
+
+def _numbers(c: dict) -> set[str]:
+    """Номер сорта у пива: «Baltika 7», «N7», «No7», «Baltika7»."""
+    return {m[1] for w in c["b"][1].split() if (m := re.fullmatch(r"[a-z]*?(\d{1,2})", w))} if c["b"][0] == "пиво" else set()
+
+
+def _differ(a: dict, b: dict) -> bool:
+    """Код один, а названия спорят: «Xirdalan» и «Xirdalan 9 Strong» — разное пиво, магазин ошибся кодом."""
+    ka, kb, na, nb = _kinds(a), _kinds(b), _numbers(a), _numbers(b)
+    if na and na == nb:  # номер уже говорит о крепости
+        ka, kb = ka - {"strong"}, kb - {"strong"}
+    return ka != kb or (na != nb and (bool(na and nb) or "strong" not in ka))
+
+
+def trusted_codes(out: list[dict]) -> dict[int, set[str]]:
+    """Номер группы -> её штрихкоды. Код, который один магазин повесил на разные товары, отбрасываем для этого магазина."""
+    owner: dict[tuple, set[int]] = {}
+    for i, c in enumerate(out):
+        for o in c["offers"]:
+            if o.get("gtin"):
+                owner.setdefault((o["venue_slug"], o["gtin"]), set()).add(i)
+    codes: dict[int, set[str]] = {}
+    for (_, g), ids in owner.items():
+        if len(ids) == 1:
+            codes.setdefault(next(iter(ids)), set()).add(g)
+    return codes
+
+
+def by_barcode(out: list[dict]) -> list[dict]:
+    """Одинаковый штрихкод, объём и тип — один товар, если этому не противоречат ни название, ни цена."""
+    codes = trusted_codes(out)
+    same: dict[tuple, list[int]] = {}
+    for i, gs in codes.items():
+        for g in gs:
+            if out[i]["vol"]:
+                same.setdefault((g, out[i]["vol"], out[i]["b"][0]), []).append(i)
+    into: dict[int, int] = {}
+
+    def root(i: int) -> int:
+        while i in into:
+            i = into[i]
+        return i
+
+    for ids in same.values():
+        ids.sort(key=lambda i: (-len(out[i]["offers"]), out[i]["key"]))
+        for i in ids[1:]:
+            a, b = root(ids[0]), root(i)
+            if a == b:
+                continue
+            if len(out[b]["offers"]) > len(out[a]["offers"]):
+                a, b = b, a
+            A, B = out[a], out[b]
+            ma, mb = _median(A), _median(B)
+            if _differ(A, B) or max(ma, mb) > BARCODE_RATIO * min(ma, mb) or not _same(A, B):
+                continue
+            A["offers"] = A["offers"] + B["offers"]
+            for t, n in B["t"].items():
+                A["t"][t] = A["t"].get(t, 0) + n
+            A["old"] = A["old"] + B["old"] + [(B["key"], B["vol"])]
+            into[b] = a
+    res = [c for i, c in enumerate(out) if i not in into]
+    for i, gs in trusted_codes(res).items():
+        res[i]["codes"] = sorted(gs)
+    return res
 
 
 _UGLY = re.compile(r"\b\w{1,2}/q\b|\d{7,}|18\s*\+|^gift|\blt\b|\d{1,2}gl\b|imported|[\d]{3}ML\b|\dLT\b", re.I)

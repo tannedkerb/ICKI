@@ -92,9 +92,9 @@ public class IgorPlugin extends Plugin {
     @PluginMethod
     public void launch(PluginCall call) {
         Intent i = getActivity().getIntent();
-        String p = i == null ? null : i.getStringExtra("p");
-        if (p != null) i.removeExtra("p");
-        call.resolve(new JSObject().put("p", p == null ? "" : p));
+        String open = i == null || (i.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0 ? null : i.getStringExtra("open");
+        if (open != null) i.removeExtra("open");
+        call.resolve(new JSObject().put("open", open == null ? "" : open));
     }
 
     @PluginMethod
@@ -110,7 +110,14 @@ public class IgorPlugin extends Plugin {
 
     @PluginMethod
     public void notify(PluginCall call) {
-        Notes.show(getContext(), "orders", "Заказы гостей", (int) (System.currentTimeMillis() % 100000), call.getString("title", "Игорь"), call.getString("text", ""), null);
+        Notes.show(getContext(), "orders", "Заказы гостей", (int) (System.currentTimeMillis() % 100000), call.getString("title", "Игорь"), call.getString("text", ""), "orders");
+        call.resolve();
+    }
+
+    /** Весь список напоминаний на две недели вперёд, прошлый забываем. */
+    @PluginMethod
+    public void notes(PluginCall call) {
+        NoteAlarm.run(getContext(), call.getString("json", "[]"));
         call.resolve();
     }
 
@@ -144,7 +151,7 @@ public class IgorPlugin extends Plugin {
     @PluginMethod
     public void scan(PluginCall call) {
         GmsBarcodeScannerOptions o = new GmsBarcodeScannerOptions.Builder()
-            .setBarcodeFormats(Barcode.FORMAT_EAN_13, Barcode.FORMAT_EAN_8, Barcode.FORMAT_UPC_A, Barcode.FORMAT_UPC_E).enableAutoZoom().build();
+            .setBarcodeFormats(Barcode.FORMAT_EAN_13, Barcode.FORMAT_EAN_8, Barcode.FORMAT_UPC_A, Barcode.FORMAT_UPC_E, Barcode.FORMAT_QR_CODE).enableAutoZoom().build();
         GmsBarcodeScanning.getClient(getActivity(), o).startScan()
             .addOnSuccessListener(b -> call.resolve(new JSObject().put("code", b.getRawValue())))
             .addOnCanceledListener(() -> call.resolve(new JSObject().put("code", "")))

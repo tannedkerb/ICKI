@@ -2,7 +2,7 @@
 // Данные: сеть (до 4 с), иначе кеш; с ?net=1 только сеть. Фото и шрифты: кеш по мере просмотра.
 const DEV = /^(localhost|127\.)/.test(location.hostname);
 const SHELL = "shell-v0", DATA = "data-v3", IMGS = "imgs-v2", FONTS = "fonts-v1";
-const FILES = ["./", "index.html", "style.css", "app.js", "more.js", "life.js", "native.js", "look.js", "talk.js", "qr.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png"];
+const FILES = ["./", "index.html", "style.css", "app.js", "more.js", "life.js", "relay.js", "plus.js", "native.js", "look.js", "talk.js", "qr.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png"];
 const DATA_FILES = ["data/catalog.json", "data/cocktails.json"];
 
 // addAll падает, если запись уже есть, поэтому кладём по одной; цены качаем, только когда их ещё нет

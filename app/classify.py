@@ -58,8 +58,12 @@ SOFT = re.compile(r"\b(?:energy|cola|pepsi|sprite|fanta|fuse tea|red bull|water|
                   r"ice|lemon|syrup|tonic|soda|durex|lighter|бокал\w*|лёд|goblet|sukhari|grenki|crackers?|nuggets|fries|pizza|burger)\b", re.I)
 
 
+# посуда, детское «шампанское» и баллончики, которые магазины кладут к вину и пиву
+NOT_DRINK = re.compile(r"^plastic (?:cup|mug|glass)|\bspiegelau\b|\briedel\b|children|\bdetsk|детск|\buşaq|^nitro\b|per bag", re.I)
+
+
 def drink_type(name: str, category: str) -> str | None:
-    if NON_ALC.search(name) or re.search(r"non.?alc|alcohol.?free", category, re.I):
+    if NOT_DRINK.search(name) or NON_ALC.search(name) or re.search(r"non.?alc|alcohol.?free", category, re.I):
         return None
     if FOOD_CAT.search(category):
         return None

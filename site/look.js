@@ -49,7 +49,7 @@ function newYear(d = new Date()) { // дней до Нового года; null 
 function nyCard() {
   const n = newYear(); if (n === null) return "";
   if (!n) return `<div class="card ny"><b>С Новым ${new Date().getFullYear()} годом!</b><div class="small muted">Оливье доедаем, воду пьём, бывшим не пишем.</div></div>`;
-  return `<button class="card ny" onclick="nyParty()"><b>До Нового года ${num(n, "день", "дня", "дней")}</b><div class="small muted">Посчитаю бутылки на стол по сегодняшним ценам</div></button>`;
+  return `<div class="card ny"><b>${n === 1 ? "Новый год сегодня ночью" : `До Нового года ${num(n, "день", "дня", "дней")}`}</b><div class="small muted">Посчитаю бутылки на стол и найду подарок по сегодняшним ценам.</div><div class="btns"><button class="btn" onclick="nyParty()">На стол</button><button class="btn ghost" onclick="openGift()">Подарок</button></div></div>`;
 }
 function nyParty() { P = { people: 8, hours: 6, rate: 1, tier: "mid", mix: { игристое: 35, вино: 25, крепкое: 25, пиво: 15 } }; openParty(); }
 const snow = () => (newYear() === null ? "" : `<span class="snow" aria-hidden="true">${Array.from({ length: 16 }, (_, i) => `<i style="left:${(i * 37 + 11) % 100}%;animation-duration:${6 + i * 7 % 6}s;animation-delay:-${i * 13 % 11}s;opacity:${0.3 + i % 4 * 0.15}"></i>`).join("")}</span>`);

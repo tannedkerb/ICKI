@@ -16,7 +16,8 @@ async function nativeFresh() {
   return d;
 }
 function nativeSync() { // что помнить фоновой проверке цен
-  if (!NATIVE || failed || !BY.size) return;
+  if (!NATIVE) return; notesSync();
+  if (failed || !BY.size) return;
   clearTimeout(syncT);
   syncT = setTimeout(async () => {
     const items = S.fav.map((id) => BY.get(id)).filter(Boolean).map((p) => ({ id: p.id, n: p.n, min: p.min, want: S.want[p.id] || 0 }));
@@ -43,10 +44,10 @@ function nativeCards() {
   const move = hasData() ? "" : `<div class="card" style="margin-top:14px"><b>Переезжаешь с сайта?</b><div class="muted small" style="margin:4px 0 12px">Открой Игоря в Chrome, «Моё» → «Сохранить копию». Потом выбери тут этот файл из загрузок.</div><label class="btn wide tap" style="display:block;text-align:center">Выбрать файл<input type="file" accept="application/json,.json" hidden onchange="importData(this.files[0])"></label></div>`;
   return up + move;
 }
-const nativeMe = () => (NATIVE ? `<button class="btn ghost wide" onclick="toggleNotify()">Уведомления о ценах: ${S.nt ? "включены" : "выключены"}</button><p class="small muted">${appInfo ? `Версия ${esc(appInfo.name)}, код ${esc(appInfo.web)}. ` : ""}Цены избранного проверяю пару раз в день, даже когда приложение закрыто. Копию сохраняю сам раз в неделю.</p>` : "");
+const nativeMe = () => (NATIVE ? `<button class="btn ghost wide" onclick="toggleNotify()">Уведомления о ценах: ${S.nt ? "включены" : "выключены"}</button><button class="btn ghost wide" onclick="setWrite(${S.wr !== true})">Игорь пишет первым: ${S.wr ? "да" : "нет"}</button><p class="small muted">${appInfo ? `Версия ${esc(appInfo.name)}, код ${esc(appInfo.web)}. ` : ""}Цены избранного проверяю пару раз в день, даже когда приложение закрыто. Копию сохраняю сам раз в неделю.</p>` : "");
 async function nativeLaunch() { // открыли из уведомления
   const r = await native("launch").catch(() => ({}));
-  if (r.p) { await ready; if (BY.has(r.p)) { closeAll(); setTimeout(() => openProduct(r.p), 60); } }
+  if (r.open) { await ready; if (!failed) { closeAll(); setTimeout(() => goTo(r.open), 80); } }
 }
 async function nativeStart() {
   if (!NATIVE) return;

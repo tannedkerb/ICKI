@@ -17,7 +17,7 @@ import time
 
 import httpx
 
-from . import classify, config, db, merge, recipes_ru, recipes_ru_more
+from . import classify, config, db, merge, photos, recipes_ru, recipes_ru_more, xash
 
 SITE_DATA = config.ROOT / "site" / "data"
 COCKTAILS_CACHE = config.ROOT / "data" / "cocktails_raw.json"
@@ -62,13 +62,19 @@ def _history(c, products: list[dict], day: str) -> None:
     c.execute("CREATE TABLE IF NOT EXISTS product_history (id TEXT, day TEXT, min REAL, avg REAL, PRIMARY KEY (id, day))")
     c.executemany("INSERT OR REPLACE INTO product_history VALUES (?,?,?,?)",
                   [(p["id"], day, p["min"], p["avg"]) for p in products])
-    hist: dict[str, list] = {}
+    now = {p["id"] for p in products}
+    owner = {x: p["id"] for p in products for x in p.get("x", []) if x not in now}  # карточки склеились: история общая
+    days: dict[str, dict] = {}
     for r in c.execute("SELECT id, day, min FROM product_history WHERE day >= date('now','-90 days') ORDER BY day"):
-        h = hist.setdefault(r["id"], [])
-        if not h or h[-1][1] != r["min"]:
-            h.append([r["day"], r["min"]])  # только дни, когда цена менялась
+        d = days.setdefault(owner.get(r["id"], r["id"]), {})
+        d[r["day"]] = min(d.get(r["day"], r["min"]), r["min"])
     for p in products:
-        p["h"] = hist[p["id"]]
+        h = p["h"] = []
+        for d, m in days[p["id"]].items():
+            if d == day:
+                m = p["min"]  # утром карточек могло быть две
+            if not h or h[-1][1] != m:
+                h.append([d, m])  # только дни, когда цена менялась
 
 
 def _venue(v: dict) -> dict:
@@ -86,11 +92,12 @@ def _venue(v: dict) -> dict:
     return out
 
 
-def export_catalog() -> dict:
+def export_catalog(scan: int = 0) -> dict:
+    """scan: сколько новых фото посмотреть за раз, чтобы выбрать снятые на белом фоне."""
     with db.session() as c:
         venues = {v["slug"]: v for v in db.rows(c.execute("SELECT * FROM venues"))}
         offers = db.rows(c.execute(
-            "SELECT venue_slug, name, category, price_azn, original_price_azn, image_url "
+            "SELECT venue_slug, name, category, price_azn, original_price_azn, image_url, gtin "
             "FROM offers WHERE price_azn > 0"))
         last = c.execute("SELECT v FROM meta WHERE k='last_sync'").fetchone()
     updated = json.loads(last[0])["at"] if last else int(time.time())
@@ -136,7 +143,7 @@ def export_catalog() -> dict:
         p = {"id": hashlib.md5(f"{k}|{vol}".encode()).hexdigest()[:10], "n": name, "t": t, "v": vol,
              "g": hashlib.md5(g["line"].encode()).hexdigest()[:6],
              "min": prices[0], "max": prices[-1], "avg": round(sum(prices) / len(prices), 2), "c": len(prices),
-             "img": next((o["image_url"] for o in good if o["image_url"]), None),
+             "img": list(dict.fromkeys(o["image_url"] for o in good if o["image_url"])),
              "o": [[venue_ids[o["venue_slug"]], o["price_azn"]] +
                    ([o["original_price_azn"]] if (o["original_price_azn"] or 0) > o["price_azn"] else []) for o in good]}
         # прежние номера склеенных карточек: по ним приложение узнаёт бутылки из бара и избранного
@@ -148,6 +155,8 @@ def export_catalog() -> dict:
                 old.append(hashlib.md5(f"{classify.key(o['name'], t)}|{int(m[1]) * 1000 if len(m[1]) == 1 else None}".encode()).hexdigest()[:10])
         if old:
             p["x"] = old
+        if g.get("codes"):
+            p["b"] = g["codes"]
         abv = next((a for o in good if (a := classify.parse_abv(o["name"]))), None)
         if abv:
             p["a"] = abv
@@ -161,11 +170,24 @@ def export_catalog() -> dict:
             p["wc"] = wine_color(name)
         products.append(p)
     products.sort(key=lambda p: (-p["c"], p["n"]))
+    boxes = photos.known()
+    if scan and (new := list(dict.fromkeys(u for p in products for u in p["img"][:5] if u not in boxes))[:scan]):
+        try:
+            print("новых фото посмотрел:", asyncio.run(photos.scan(new)), "из", len(new))
+            boxes = photos.known()
+        except ImportError:
+            print("нет Pillow: фото для полки не выбираю")
+    for p in products:
+        best = next((u for u in p["img"] if boxes.get(u)), None)
+        if best:
+            p["k"] = boxes[best]  # фото на белом фоне, рамка бутылки в процентах
+        p["img"] = best or (p["img"][0] if p["img"] else None)
     day = time.strftime("%Y-%m-%d", time.gmtime(updated + 4 * 3600))
     with db.session() as c:
         _history(c, products, day)
+        food = xash.export(db.rows(c.execute("SELECT * FROM food")))
 
-    out = {"updated": updated, "venues": [_venue(venues[s]) for s in sorted(venues)], "products": products}
+    out = {"updated": updated, "venues": [_venue(venues[s]) for s in sorted(venues)], "products": products, "hash": food}
     SITE_DATA.mkdir(parents=True, exist_ok=True)
     (SITE_DATA / "catalog.json").write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     return {"products": len(products), "venues": len(venues), "dropped_offers": dropped,
@@ -285,6 +307,6 @@ if __name__ == "__main__":
     if "--sync" in sys.argv:
         from . import wolt
         print(asyncio.run(wolt.sync()))
-    print(export_catalog())
+    print(export_catalog(scan=1500))
     if "--no-cocktails" not in sys.argv:
         print(export_cocktails())

@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Бар Игоря на телевизоре</title>
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700&display=swap">
+<style>
+:root { --bg: #0d1210; --card: #161d1a; --text: #f3f1e8; --muted: #95a29a; --accent: #f4a63a; --top: #1f4535; --low: #12261e; }
+* { box-sizing: border-box; margin: 0; }
+html { font-size: 1vw; } /* tv.js подгоняет под экран: 1rem — сотая доля ширины */
+body { background: var(--bg); color: var(--text); font: 1.500rem/1.35 "Segoe UI", Roboto, system-ui, sans-serif; overflow: hidden; height: 100vh; cursor: none; }
+h1, .clock, .num { font-family: Unbounded, "Trebuchet MS", sans-serif; letter-spacing: -.03em; font-weight: 700; }
+.muted { color: var(--muted); }
+.wrap { width: 100rem; height: 56.250rem; position: absolute; left: 50%; top: 50%; margin: -28.125rem 0 0 -50rem; padding: 2.500rem 3rem; }
+#link { display: flex; align-items: center; height: 100%; }
+#link .txt { flex: 1; padding-right: 4rem; } #link h1 { font-size: 4.400rem; line-height: 1.100; margin-bottom: 2rem; }
+#link li { font-size: 2rem; margin: 0 0 1.200rem 2.400rem; } #link .code { font: 700 4rem Unbounded, monospace; letter-spacing: .08em; color: var(--accent); margin-top: 1rem; }
+.qrbox { position: relative; z-index: 2; background: #fff; border-radius: 2rem; padding: .6rem; } .qrbox svg { display: block; width: 100%; }
+#link .qrbox { width: 30rem; }
+#bar { height: 100%; }
+.head { display: flex; align-items: center; justify-content: space-between; height: 5rem; } .head h1 { font-size: 3rem; } .head .r { display: flex; align-items: center; } .count { font-size: 1.700rem; margin-right: 2.500rem; text-align: right; } .count b { color: var(--accent); font-variant-numeric: tabular-nums; } .clock { font-size: 3rem; }
+.main { display: flex; height: 46rem; margin-top: 1.200rem; }
+.left { width: 68rem; display: flex; flex-direction: column; }
+.cards { display: grid; grid-template-columns: repeat(4, 16.100rem); grid-gap: 1.200rem; height: 34rem; align-content: start; transition: opacity .5s; }
+.c { height: 16.400rem; border-radius: 1.500rem; overflow: hidden; position: relative; background: var(--card); } .c img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.c div { position: absolute; left: 0; right: 0; bottom: 0; padding: 4rem 1.100rem .8rem; background: linear-gradient(transparent, rgba(5, 10, 8, .92)); color: #f3f1e8; } .c b { display: block; font-size: 1.500rem; line-height: 1.150; } .c span { font-size: 1.050rem; line-height: 1.250; max-height: 2.600rem; overflow: hidden; display: block; opacity: .8; }
+.igor { position: relative; height: 10.800rem; margin-top: 1.200rem; border-radius: 1.800rem; background: linear-gradient(160deg, var(--top), var(--low)); overflow: hidden; display: flex; align-items: center; } .igor svg { width: 9.300rem; margin: 0 0 0 1.400rem; align-self: flex-end; display: block; } .igor p { flex: 1; padding: 0 2.500rem 0 1.800rem; font-size: 1.900rem; font-weight: 600; color: #f3f1e8; }
+.lid { opacity: 0; } .blink .lid { opacity: 1; }
+.right { width: 24rem; margin-left: 2rem; display: flex; flex-direction: column; } .right .qrbox { width: 24rem; } .right .cap { text-align: center; font-size: 1.500rem; margin: .8rem 0 1.200rem; font-weight: 600; }
+.orders { flex: 1; overflow: hidden; } .orders h2 { font-size: 1.400rem; color: var(--muted); font-weight: 600; margin-bottom: .6rem; } .o { background: var(--card); border-radius: 1.100rem; padding: .7rem 1.200rem; margin-bottom: .6rem; font-size: 1.400rem; line-height: 1.250; } .o b { display: block; } .o.new { background: var(--accent); color: #1c1203; } .o.new .muted { color: inherit; }
+#ready { position: absolute; left: 50%; bottom: 3rem; width: 70rem; margin-left: -35rem; background: var(--accent); color: #1c1203; border-radius: 2.500rem; padding: 2rem 3rem; font-size: 3rem; font-weight: 700; text-align: center; transform: translateY(20rem); transition: transform .5s; z-index: 5; } #ready.on { transform: none; }
+#big { position: fixed; left: 0; top: 0; right: 0; bottom: 0; background: var(--bg); display: none; align-items: center; justify-content: center; flex-direction: column; z-index: 9; text-align: center; } #big.on { display: flex; } #big .num { font-size: 26rem; line-height: 1; color: var(--accent); } #big p { font-size: 3rem; margin-top: 2rem; }
+.snow { position: fixed; left: 0; top: 0; right: 0; bottom: 0; pointer-events: none; z-index: 1; overflow: hidden; } .snow i { position: absolute; top: -2rem; width: .7rem; height: .7rem; border-radius: 50%; background: #fff; opacity: .5; animation: fall linear infinite; } @keyframes fall { to { transform: translate(3rem, 62rem); } }
+[hidden] { display: none !important; }
+.phone { display: none; padding: 40px 24px; font-size: 18px; } @media (max-width: 699px) { .wrap, .snow { display: none; } .phone { display: block; } body { overflow: auto; } }
+</style>
+</head>
+<body>
+<div class="phone"><b>Этот адрес для телевизора.</b><br><br>Открой его в браузере телевизора или на ноутбуке, а телефоном отсканируй код с экрана.</div>
+<div class="wrap">
+  <div id="link">
+    <div class="txt"><h1>Бар на телевизоре</h1><ol><li>Открой Игоря в телефоне</li><li>«Гостям» → «Показать на телевизоре»</li><li>Отсканируй код или введи буквы</li></ol><div class="code" id="code"></div><p class="muted" id="msg" style="margin-top:1.500rem"></p></div>
+    <div class="qrbox" id="link-qr"></div>
+  </div>
+  <div id="bar" hidden>
+    <div class="head"><h1>Сегодня в баре</h1><div class="r"><div class="count" id="count"></div><div class="clock" id="clock"></div></div></div>
+    <div class="main">
+      <div class="left"><div class="cards" id="cards"></div><div class="igor" id="igor"><p id="say"></p></div></div>
+      <div class="right"><div class="qrbox" id="guest-qr"></div><div class="cap">Наведи камеру и закажи</div><div class="orders"><h2 id="o-h">Заказы</h2><div id="orders"></div></div></div>
+    </div>
+    <div id="ready"></div>
+  </div>
+</div>
+<div class="snow" id="snow"></div>
+<div id="big"><div class="num" id="big-n"></div><p id="big-t"></p></div>
+<script src="qr.js"></script>
+<script src="relay.js"></script>
+<script src="tv.js"></script>
+</body>
+</html>

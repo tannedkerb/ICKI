@@ -32,6 +32,7 @@ function setMl(b, ml) {
   const v = b.v || 700; b.ml = Math.max(0, Math.min(v, Math.round(ml)));
   b.level = b.ml <= v * 0.02 ? "empty" : b.ml <= v * 0.25 ? "low" : b.ml <= v * 0.7 ? "half" : "full";
   if (b.level === "empty") b.ml = 0;
+  touchBottle(b);
 }
 function measureMl(m) { const x = measure(m || "", 1).match(/^([\d\s.,]+?)\s(мл|л)(?!\p{L})/u); return x ? parseFloat(x[1].replace(/\s/g, "").replace(",", ".")) * (x[2] === "л" ? 1000 : 1) : 0; }
 // раздаём бутылки по ингредиентам; null — не хватает
@@ -51,12 +52,12 @@ function useUp(c, n) {
   const take = allocate(c, n); if (!take?.length) return null;
   const was = new Map(take.map(([b]) => [b, [b.ml, b.level]]));
   for (const [b, t] of take) setMl(b, bottleMl(b) - t);
-  save(); return () => { for (const [b, [ml, level]] of was) { b.ml = ml; b.level = level; } save(); };
+  save(); return () => { for (const [b, [ml, level]] of was) { b.ml = ml; b.level = level; touchBottle(b); } save(); };
 }
 function openBottle(id) {
   const b = S.bar.find((x) => x.id === id); if (!b) return;
   const v = b.v || 700;
-  openSheet(() => [`<h2>${esc(b.n)}</h2><p class="muted small">Сколько осталось? Когда жмёшь «Сделал» в рецепте, я списываю сам.</p><div class="sum" id="ml-n">${bottleMl(b)} мл</div>
+  openSheet(() => [`<h2>${esc(b.n)}</h2><p class="muted small">Сколько осталось? Когда жмёшь «Сделал» в рецепте, я списываю сам.${b.op ? ` Открыта ${dayOf(b.op)}.` : ""}</p><div class="sum" id="ml-n">${bottleMl(b)} мл</div>
     <input type="range" id="ml" min="0" max="${v}" step="${v > 500 ? 10 : 5}" value="${bottleMl(b)}" aria-label="Остаток"><div class="btns">${b.pid && BY.get(b.pid) ? `<button class="btn ghost" onclick="openProduct('${b.pid}')">Цены</button>` : "<span></span>"}<button class="btn" id="ml-ok">Сохранить</button></div>`, () => {
     $("ml").oninput = () => { $("ml-n").textContent = `${$("ml").value} мл`; };
     $("ml-ok").onclick = () => { setMl(b, +$("ml").value); save(); back(); };
@@ -111,21 +112,18 @@ function openOwn(id) {
 }
 
 // ---------- ЗАКАЗЫ ГОСТЕЙ ----------
-// через открытый сервис ntfy.sh: случайный адрес знает только тот, у кого ссылка; сообщения хранятся там 12 часов
-const NTFY = "https://ntfy.sh/", TOPIC = /^igor-[a-f0-9]{24}$/;
+// сама связь в relay.js
+const TOPIC = /^igor-[a-f0-9]{24}$/;
 const newTopic = () => "igor-" + [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, "0")).join("");
-const ntfySend = (t, obj) => fetch(NTFY + t, { method: "POST", body: JSON.stringify(obj) }).then((r) => { if (!r.ok) throw new Error(r.status); });
 let orderES = null;
 function listenOrders() {
   orderES?.close(); orderES = null; const q = S.q; if (!q || !TOPIC.test(q.topic)) return orderBadge();
-  orderES = new EventSource(`${NTFY}${q.topic}/sse?since=${/^\w+$/.test(q.last || "") ? q.last : "12h"}`);
-  orderES.onmessage = (e) => {
-    let m, d; try { m = JSON.parse(e.data); d = JSON.parse(m.message); } catch (err) { return; }
-    if (m.event !== "message" || q !== S.q || q.seen.includes(m.id) || typeof d.c !== "string" || typeof d.k !== "string") return;
-    q.last = m.id; q.seen = [...q.seen, m.id].slice(-200);
-    if (q.list.length < 50) { const c = COCK.find((x) => x.id === d.c); if (c) { q.list.push({ id: m.id, c: c.id, who: String(d.n || "Гость").slice(0, 20), k: d.k.slice(0, 20), at: m.time * 1000 }); if (NATIVE && document.hidden) native("notify", { title: "Новый заказ", text: `${String(d.n || "Гость").slice(0, 20)}: ${c.n}` }).catch(() => {}); sound("bell"); navigator.vibrate?.([80, 60, 80]); toast(`${String(d.n || "Гость").slice(0, 20)}: ${c.n}`); } }
+  orderES = relayListen(q.topic, "12h", (m) => {
+    const d = m.d; if (q !== S.q || q.seen.includes(m.id) || typeof d.c !== "string" || typeof d.k !== "string") return;
+    q.seen = [...q.seen, m.id].slice(-400);
+    if (q.list.length < 50) { const c = COCK.find((x) => x.id === d.c); if (c) { q.list.push({ id: m.id, c: c.id, who: String(d.n || "Гость").slice(0, 20), k: d.k.slice(0, 20), at: m.at }); if (NATIVE && document.hidden) native("notify", { title: "Новый заказ", text: `${String(d.n || "Гость").slice(0, 20)}: ${c.n}` }).catch(() => {}); sound("bell"); navigator.vibrate?.([80, 60, 80]); toast(`${String(d.n || "Гость").slice(0, 20)}: ${c.n}`); } }
     save(); orderBadge(); if ($("orders")) repaint();
-  };
+  });
   orderBadge();
 }
 function orderBadge() { const b = $("orders-btn"); if (!b) return; b.hidden = !S.q; $("orders-n").hidden = !S.q?.list.length; $("orders-n").textContent = S.q?.list.length || ""; }
@@ -136,23 +134,22 @@ function openOrders() {
 function orderDone(id, ok) {
   const o = S.q?.list.find((x) => x.id === id); if (!o) return;
   S.q.list = S.q.list.filter((x) => x !== o); const c = COCK.find((x) => x.id === o.c); save(); orderBadge(); repaint();
-  ntfySend(S.q.topic + "-b", { k: o.k, ok, c: c?.n.slice(0, 60) }).catch(() => toast("Гостю не дошло: нет связи"));
+  relaySend(S.q.topic + "-b", { k: o.k, ok, c: c?.n.slice(0, 60) }).catch(() => toast("Гостю не дошло: нет связи"));
   if (ok && c) made(c, 1, false);
 }
-function ordersOn() { S.q = { topic: newTopic(), last: "", seen: [], list: [] }; save(); listenOrders(); repaint(); }
+function ordersOn() { S.q = { topic: newTopic(), seen: [], list: [] }; save(); listenOrders(); repaint(); }
 function ordersOff() { const old = S.q; S.q = null; save(); listenOrders(); repaint(); toast("Приём закрыт, старая ссылка меню работает без заказов", () => { S.q = old; save(); listenOrders(); repaint(); }); }
 // сторона гостя
 let guestES = null, guestKeys = new Set();
 function guestListen(topic) {
   if (guestES) return;
-  guestES = new EventSource(`${NTFY}${topic}-b/sse`);
-  guestES.onmessage = (e) => { try { const d = JSON.parse(JSON.parse(e.data).message); if (!guestKeys.has(d.k)) return; guestKeys.delete(d.k); sound("bell"); navigator.vibrate?.([80, 60, 80]); toast(d.ok ? `${String(d.c).slice(0, 60)} готов, забирай!` : `${String(d.c).slice(0, 60)} сейчас не получится`); if (!guestKeys.size) { guestES.close(); guestES = null; } } catch (err) { /* чужое */ } };
+  guestES = relayListen(topic + "-b", "1h", ({ d }) => { if (!guestKeys.has(d.k)) return; guestKeys.delete(d.k); sound("bell"); navigator.vibrate?.([80, 60, 80]); toast(d.ok ? `${String(d.c).slice(0, 60)} готов, забирай!` : `${String(d.c).slice(0, 60)} сейчас не получится`); if (!guestKeys.size) { guestES.close(); guestES = null; } });
 }
 async function guestOrder(c, topic) {
   const name = $("g-name").value.trim(); if (!name) return $("g-name").focus();
   try { localStorage.setItem("barbaku.guest", name); } catch (e) { /* не страшно */ }
   const b = $("g-want"); b.disabled = true; const k = uid();
-  try { await ntfySend(topic, { c: c.id, n: name, k }); guestKeys.add(k); guestListen(topic); toast("Заказ ушёл. Не закрывай страницу, скажу, когда готово"); back(); } catch (e) { b.disabled = false; toast("Не отправилось, проверь интернет"); }
+  guestKeys.add(k); try { await relaySend(topic, { c: c.id, n: name, k }); guestListen(topic); toast("Заказ ушёл. Не закрывай страницу, скажу, когда готово"); back(); } catch (e) { guestKeys.delete(k); b.disabled = false; toast("Не отправилось, проверь интернет"); }
 }
 
 // ---------- ВКУС ----------
@@ -249,8 +246,9 @@ const WEAR = {
   shades: `<path d="M60 82h34q2 22-16 23-18-1-18-23zM106 82h34q0 22-18 23-18-1-16-23zM92 84q8-5 16 0M60 84l-10-4M140 84l10-4" fill="#14181a" stroke="#14181a" stroke-width="4" stroke-linejoin="round"/><path d="M67 87l9 8M113 87l9 8" stroke="#fff" stroke-width="3" opacity=".45" stroke-linecap="round"/>`,
   love: `<path d="M100 40s-16-10-16-21a8.500 8.500 0 0 1 16-4 8.500 8.500 0 0 1 16 4c0 11-16 21-16 21z" fill="#e0475b"/>`,
 };
+const WATER_SVG = `<g class="gl"><path d="M150 144h34l-4 50q-1 6-7 6h-12q-6 0-7-6z" fill="#ffffff26" stroke="#fff" stroke-width="3"/><path d="M152 156h30l-3 37q-1 5-6 5h-12q-5 0-6-5z" fill="#8fd0f2" opacity=".85"/></g>`;
 const GLASS_SVG = `<g class="gl"><path d="M150 148h36l-6 46q-1 6-7 6h-10q-6 0-7-6z" fill="#ffffff26" stroke="#fff" stroke-width="3"/><path d="M153 166h30l-4 27q-1 4-5 4h-12q-4 0-5-4z" fill="#f4a63a"/><rect x="158" y="160" width="11" height="11" rx="2" fill="#ffffff90" transform="rotate(12 163 165)"/></g>`;
-function mood() { const u = sumUnits(864e5), h = new Date().getHours(); return u >= 5 ? "grump" : h >= 2 && h < 6 ? "sleepy" : ""; }
+function mood() { const u = sumUnits(864e5), h = new Date().getHours(); return lastNight() ? "sleepy" : u >= HARD ? "grump" : h >= 2 && h < 6 ? "sleepy" : ""; }
 function man(extra = "") { // костюм и настроение поверх базового портрета
   const w = costume();
   return MAN.replace('class="man"', `class="man ${mood()}"`).replace("</svg>", (w ? WEAR[w] : "") + extra + "</svg>");

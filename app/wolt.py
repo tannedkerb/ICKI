@@ -6,6 +6,7 @@ Wolt — главный онлайн-каталог алкомаркетов А�
 import asyncio
 import json
 import logging
+import re
 import time
 
 import httpx
@@ -174,6 +175,15 @@ async def category_items(client: httpx.AsyncClient, slug: str, cat: str, get=Non
     return out
 
 
+def gtin(code) -> str | None:
+    """Штрихкод без ведущих нулей. Внутренние коды магазинов и коды с неверной контрольной цифрой не берём."""
+    s = re.sub(r"\D", "", str(code or "")).lstrip("0")
+    d = [int(x) for x in reversed(s)]
+    if not 7 <= len(s) <= 14 or (sum(d[0::2]) + 3 * sum(d[1::2])) % 10:
+        return None
+    return None if (len(s) in (8, 13) and s[0] == "2") or (len(s) == 12 and s[0] in "24") else s
+
+
 def item_row(it: dict, name: str, cat: str) -> dict:
     return {
         "item_id": it["id"],
@@ -183,6 +193,7 @@ def item_row(it: dict, name: str, cat: str) -> dict:
         "price_azn": it["price"] / 100,
         "original_price_azn": (it.get("original_price") or 0) / 100 or None,
         "image_url": ((it.get("images") or [{}])[0] or {}).get("url"),
+        "gtin": gtin(it.get("barcode_gtin")),
     }
 
 
@@ -191,9 +202,9 @@ def store(c, source: str, slug: str, items: list[dict], ts: int) -> None:
     c.execute("DELETE FROM offers WHERE source=? AND venue_slug=?", (source, slug))
     c.executemany(
         "INSERT OR REPLACE INTO offers(source,venue_slug,item_id,name,norm_key,category,volume_ml,"
-        "price_azn,original_price_azn,image_url,seen_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+        "price_azn,original_price_azn,image_url,gtin,seen_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
         [(source, slug, it["item_id"], it["name"], db.norm_key(it["name"]), it["category"], it["volume_ml"],
-          it["price_azn"], it["original_price_azn"], it["image_url"], ts) for it in items])
+          it["price_azn"], it["original_price_azn"], it["image_url"], it.get("gtin"), ts) for it in items])
 
 
 async def sync(progress=None) -> dict:
@@ -235,6 +246,11 @@ async def sync(progress=None) -> dict:
             chain_res = {"ошибка": str(e)}
         total += sum(n for n in chain_res.values() if isinstance(n, int))
         log.info("Часы работы обновлены: %d", await refresh_info(client))
+        from . import xash
+        try:
+            log.info("Хаш: %d мест", await xash.sync(client))
+        except Exception as e:  # хаш подождёт, цены важнее
+            log.warning("хаш: %s", e)
 
     with db.session() as c:
         c.execute("DELETE FROM offers WHERE seen_at < ?", (db.now() - STALE,))

@@ -82,6 +82,11 @@ CREATE TABLE IF NOT EXISTS price_history (
     PRIMARY KEY (norm_key, volume_ml, day)
 );
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
+CREATE TABLE IF NOT EXISTS photos (url TEXT PRIMARY KEY, box TEXT, at INTEGER);  -- рамка бутылки на белом фоне или null
+CREATE TABLE IF NOT EXISTS food (                                               -- где утром подают хаш
+    slug TEXT PRIMARY KEY, name TEXT, dish TEXT, price REAL, rating REAL,
+    lat REAL, lon REAL, address TEXT, hours TEXT, seen_at INTEGER, info_at INTEGER
+);
 """
 
 
@@ -110,6 +115,8 @@ def init() -> None:
         cols = {r[1] for r in c.execute("PRAGMA table_info(offers)")}
         if "image_url" not in cols:  # миграция: фото товаров
             c.execute("ALTER TABLE offers ADD COLUMN image_url TEXT")
+        if "gtin" not in cols:  # миграция: штрихкоды
+            c.execute("ALTER TABLE offers ADD COLUMN gtin TEXT")
         vcols = {r[1] for r in c.execute("PRAGMA table_info(venues)")}
         for col in ("lat REAL", "lon REAL", "hours TEXT", "info_at INTEGER", "branches TEXT"):  # миграция: где магазин и когда открыт
             if col.split()[0] not in vcols:
