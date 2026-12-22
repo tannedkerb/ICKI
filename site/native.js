@@ -52,6 +52,7 @@ async function nativeLaunch() { // открыли из уведомления
 async function nativeStart() {
   if (!NATIVE) return;
   document.addEventListener("visibilitychange", () => { if (!document.hidden) nativeLaunch(); });
+  setInterval(() => { if (!document.hidden) nativeLaunch(); }, 1000); // нажали на уведомление, а Игорь уже на экране: страница об этом не узнаёт
   appInfo = await native("info").catch(() => null);
   await ready; nativeSync(); nativeLaunch();
   if (failed) return;

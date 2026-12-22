@@ -52,6 +52,19 @@ await check("Игорь пишет первым", async () => {
   return [false, alarm.slice(0, 400)];
 });
 await check("открытие морозилки из уведомления", async () => { sh("adb shell am start -n az.igor.bar/.MainActivity --es open cold"); await nap(4000); shot("freezer"); return js("return document.getElementById('sheet').innerText.includes('Морозилка')"); });
+await check("уведомление, когда Игорь на экране", async () => {
+  const id = await js("closeAll(); await new Promise(r=>setTimeout(r,600)); openWine(); await new Promise(r=>setTimeout(r,900)); return CAT.products[3].id");
+  sh(`adb shell am start -n az.igor.bar/.MainActivity --es open p=${id}`); await nap(4000); shot("front-product");
+  const a = await js("return !document.hidden && document.getElementById('sheet').classList.contains('on') && document.getElementById('sheet').innerText.includes(CAT.products[3].n)");
+  await js("await native('notes', { json: JSON.stringify([{ id: 't3', at: Date.now() + 3000, title: 'Проверка нажатия', text: 'Проверка', open: 'cold', ch: 'cold' }]) });");
+  for (let i = 0; i < 12 && !/Проверка нажатия/.test(sh("adb shell dumpsys notification --noredact")); i++) await nap(2000);
+  sh("adb shell cmd statusbar expand-notifications"); await nap(2500); shot("front-shade");
+  sh("adb shell uiautomator dump /sdcard/u.xml"); const m = sh("adb shell cat /sdcard/u.xml").match(/text="Проверка нажатия"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
+  if (!m) return [false, a, "уведомления нет в шторке"];
+  sh(`adb shell input tap ${(+m[1] + +m[3]) >> 1} ${(+m[2] + +m[4]) >> 1}`); await nap(4000); shot("front-cold");
+  const b = await js("return document.getElementById('sheet').innerText.includes('Морозилка')"); await js("closeAll()");
+  return [a && b, a, b];
+});
 await check("список на две недели", async () => js("S.wr = true; S.frz = [{ id: 'z', n: 'Пиво', risk: 1, at: Date.now(), end: Date.now() + 6e5 }]; const l = notesPlan(); S.frz = []; closeAll(); return [l.length > 3 && l.every((n) => n.title && n.text && n.at > Date.now()) && l.filter((n) => n.ch === 'igor').every((n) => { const h = new Date(n.at).getHours(); return h >= 10 && h < 23; }), l.map((n) => n.id)]"));
 await check("цвет полос", () => js("await native('paint', { bg: '#0d1210', light: false }); return true"));
 await check("виджет", async () => {
