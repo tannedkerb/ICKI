@@ -17,7 +17,7 @@ import time
 
 import httpx
 
-from . import classify, config, db, merge, photos, recipes_ru, recipes_ru_more, xash
+from . import classify, config, db, local, merge, photos, recipes_ru, recipes_ru_more, xash
 
 SITE_DATA = config.ROOT / "site" / "data"
 COCKTAILS_CACHE = config.ROOT / "data" / "cocktails_raw.json"
@@ -41,8 +41,6 @@ def wine_color(name: str) -> str | None:
     return next((c for c, rx in WINE_COLORS if rx.search(name)), None)
 
 
-# магазины кладут в «местное» и чужое
-FOREIGN = re.compile(r"mukuzani|pirosmani|marani|iveria|kindzmar|khvanch|alazan|akhashen|tbil|donnafugata|abrau|ponte|lunato|aleksandrov|castello|domashnee", re.I)
 MIN_SHARE = 0.45  # цена ниже 45% медианы по магазинам — почти всегда ошибка магазина или другой товар
 
 
@@ -146,7 +144,7 @@ def export_catalog(scan: int = 0) -> dict:
         g["t"][t] = g["t"].get(t, 0) + 1
 
     venue_ids = {slug: i for i, slug in enumerate(sorted(venues))}
-    products, dropped = [], 0
+    products, dropped, shelf = [], 0, set()
     for g in merge.merge(groups):
         k, vol = g["key"], g["vol"]
         good = _clean_offers(g["offers"])
@@ -181,14 +179,15 @@ def export_catalog(scan: int = 0) -> dict:
         if abv:
             p["a"] = abv
         fl = next((f for o in g["offers"] if (f := classify.flag(o["name"]))), None)
-        local = sum(bool(re.search(r"azerb|local (wine|vodka|beer)", o["category"] or "", re.I)) for o in g["offers"])
-        if not fl and local * 2 >= len(g["offers"]) and not FOREIGN.search(name):
-            fl = "AZ"
+        near = sum(bool(re.search(r"azerb|local (wine|vodka|beer)", o["category"] or "", re.I)) for o in g["offers"])
+        if near * 2 >= len(g["offers"]):
+            shelf.add(p["id"])
         if fl:
             p["cc"] = fl
         if t == "вино":
             p["wc"] = wine_color(name)
         products.append(p)
+    local.mark(products, shelf)
     products.sort(key=lambda p: (-p["c"], p["n"]))
     boxes = photos.known()
     if scan and (new := list(dict.fromkeys(u for p in products for u in p["img"][:5] if u not in boxes))[:scan]):
